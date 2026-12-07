@@ -1,0 +1,65 @@
+-- =====================================================================
+-- PR #51 — התקנה חלק ב׳ מתוך ב׳: הטיוטה הראשונה (טיוטה בלבד, לא נשלחת) + וידוא ששליחה אוטומטית כבויה + סימון גרסה.
+-- נבנה אוטומטית מ-26_production_broadcast.sql (scripts/release/build_broadcast_split.py).
+-- להריץ רק אחרי שחלק א׳ הצליח. טרנזקציה עצמאית ("הכול או כלום"). לא שולח מיילים. הרצה חוזרת נעצרת.
+-- =====================================================================
+begin;
+do $$ begin
+  if to_regclass('public.hdm_release_marker') is null and to_regclass('public.hdm_staging_marker') is null then
+    raise exception 'עצירה: זה לא מסד מאובטח של האפליקציה. שום דבר לא שונה.';
+  end if;
+  if to_regclass('public.hdm_broadcasts') is null or to_regprocedure('public.hdm_broadcast_begin(bigint)') is null then
+    raise exception 'עצירה: קודם חלק א׳ (הגרסה המעודכנת). שום דבר לא שונה.';
+  end if;
+  if exists (select 1 from public.hdm_broadcasts) then
+    raise exception 'עצירה: חלק ב׳ כבר הותקן (יש כבר טיוטה). שום דבר לא שונה.';
+  end if;
+end $$;
+create temp table hdm_bc_pre on commit drop as select
+  (select count(*) from auth.users) u, (select count(*) from public.docs) d,
+  (select md5(coalesce(string_agg(to_jsonb(s)::text, ',' order by s.profile_id), '')) from public.hdm_subscriptions s) s;
+
+-- ---------------------------------------------------------------------
+-- 7. הטיוטה הראשונה — טיוטה בלבד, לא נשלחת
+-- ---------------------------------------------------------------------
+insert into public.hdm_broadcasts (subject, body_text, audience, status) values (
+  '❤️ מתנה חדשה בחיים דרך מספרים – לייקים בחינם וללא הגבלה!',
+  E'חדשות טובות! 🎉\n\nמעכשיו תוכלו לשלוח לייקים 🎯 ללא הגבלה ובחינם!\n\nראיתם מישהו או מישהי שמוצאים חן בעיניכם? לחצו 🎯 והראו עניין.\n\nאם גם הצד השני סימן אתכם – יש התאמה הדדית! ❤️\n\nרוצים להתחיל לדבר? הצטרפו לאחד ממסלולי המנויים שלנו ופתחו את הצ’אט.\n\nחיים דרך מספרים – אהבה היא לא מקרית!\n\nhttps://haimderechmisparim.com',
+  'all', 'draft');
+
+-- ---------------------------------------------------------------------
+-- 8. שליחה אוטומטית כבויה: אין משימה מתוזמנת (ואם קיימת בשם הזה — מוסרת). הפעלה בקובץ נפרד 26c, רק באישור.
+-- ---------------------------------------------------------------------
+do $$ begin
+  if to_regclass('cron.job') is not null then
+    execute 'select cron.unschedule(jobid) from cron.job where jobname = ''hdm-broadcast-mailer''';
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- בדיקות אחרי (נכשל = הכול מתבטל)
+-- ---------------------------------------------------------------------
+do $$
+declare b hdm_bc_pre%rowtype; cron_on boolean := false;
+begin
+  select * into b from hdm_bc_pre;
+  if b.u <> (select count(*) from auth.users) or b.d <> (select count(*) from public.docs) then raise exception 'עצירה: משתמשים / נתונים השתנו.'; end if;
+  if b.s is distinct from (select md5(coalesce(string_agg(to_jsonb(s)::text, ',' order by s.profile_id), '')) from public.hdm_subscriptions s) then raise exception 'עצירה: מנויים השתנו.'; end if;
+  if to_regclass('cron.job') is not null then
+    execute 'select exists (select 1 from cron.job where jobname = ''hdm-broadcast-mailer'')' into cron_on;
+    if cron_on then raise exception 'עצירה: שליחה אוטומטית אמורה להיות כבויה.'; end if;
+  end if;
+  if (select count(*) from public.hdm_marketing_prefs where opted_in) <> 0 then raise exception 'עצירה: אף משתמש לא אמור להיות מאושר לדיוור.'; end if;
+  if (select count(*) from public.hdm_broadcasts) <> 1 or (select count(*) from public.hdm_broadcasts where status <> 'draft') <> 0
+     or (select count(*) from public.hdm_broadcast_recipients) <> 0 then
+    raise exception 'עצירה: אמורה להיות טיוטה אחת בלבד, בלי נמענים.';
+  end if;
+end $$;
+do $$ begin
+  if to_regclass('public.hdm_release_marker') is not null then
+    insert into public.hdm_release_marker (version, note) values ('production_broadcast_v1', 'דיוור מרוכז מלוח הניהול (טיוטה ראשונה בלבד, שליחה אוטומטית כבויה)');
+  end if;
+end $$;
+commit;
+
+select id, status, audience, subject from public.hdm_broadcasts order by id;
