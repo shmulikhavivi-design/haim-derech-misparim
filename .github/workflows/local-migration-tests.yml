@@ -62,6 +62,10 @@ jobs:
         if: ${{ !cancelled() }}
         with: { node-version: '22' }
 
+      - name: Single-file mailer is up to date with its generator
+        if: ${{ !cancelled() }}
+        run: python3 scripts/release/build_broadcast_single.py && git diff --exit-code -- scripts/release/hdm-broadcast-mailer.single.ts
+
       - name: Broadcast email preview == sent email
         if: ${{ !cancelled() }}
         run: node --experimental-strip-types --no-warnings scripts/release/check_broadcast_template.mjs
@@ -84,4 +88,4 @@ jobs:
       - name: Billing functions — type check
         if: ${{ !cancelled() }}
         run: |
-          deno check supabase/functions/_shared/card_flow.ts supabase/functions/morning-checkout/index.ts supabase/functions/morning-webhook/index.ts supabase/functions/morning-renewals/index.ts supabase/functions/hdm-billing-worker/index.ts supabase/functions/hdm-broadcast-mailer/index.ts
+          deno check supabase/functions/_shared/card_flow.ts supabase/functions/morning-checkout/index.ts supabase/functions/morning-webhook/index.ts supabase/functions/morning-renewals/index.ts supabase/functions/hdm-billing-worker/index.ts supabase/functions/hdm-broadcast-mailer/index.ts scripts/release/hdm-broadcast-mailer.single.ts

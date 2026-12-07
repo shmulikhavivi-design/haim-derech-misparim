@@ -7,10 +7,16 @@
 // סודות (כבר קיימים בפרויקט): BREVO_API_KEY, MAIL_FROM, MAIL_REPLY_TO, HDM_CRON_SECRET. DRY_RUN=1 — לא שולח.
 // =====================================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { safeEqual } from '../_shared/morning.ts';
 import { sendBroadcastQueue, type Rpc } from '../_shared/broadcast.ts';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
+// השוואה בזמן קבוע (סוד המשימה המתוזמנת)
+function safeEqual(a: string, b: string): boolean {
+  const x = new TextEncoder().encode(a), y = new TextEncoder().encode(b);
+  let d = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) d |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return d === 0;
+}
 const sb = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
 const ORIGINS = ['https://haimderechmisparim.com', 'https://www.haimderechmisparim.com', 'https://haim-derech-misparim.pages.dev',
   'https://shmulikhavivi-design.github.io'];
