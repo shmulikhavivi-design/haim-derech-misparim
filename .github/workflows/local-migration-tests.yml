@@ -50,6 +50,10 @@ jobs:
       - name: Paid subscriptions for Production (08) — local DB only, no secrets
         run: sudo bash scripts/release/test_billing_local.sh
 
+      - name: Free plan 🎯 without chat (25) — local DB only, no secrets
+        if: ${{ !cancelled() }}
+        run: sudo bash scripts/release/test_free_target_local.sh
+
       - uses: denoland/setup-deno@v2
         if: ${{ !cancelled() }}   # בדיקות הפונקציות רצות גם אם שלב ה-SQL נכשל (תקלה קיימת, לא קשורה)
         with: { deno-version: v2.x }
