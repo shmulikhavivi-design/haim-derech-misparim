@@ -31,6 +31,12 @@ if [ "$MODE" = "pubcheck" ]; then
   done
   C=$(curl -sS -m 30 -o /tmp/f.json -w '%{http_code}' -X POST "https://$PROD_REF.supabase.co/functions/v1/hdm-broadcast-mailer" -H 'content-type: application/json' -d '{}')
   ann notice "fn-public" "hdm-broadcast-mailer בלי הרשאה: HTTP $C ($(head -c 80 /tmp/f.json)) — 401 = פרוס ומוגן, 404 = לא פרוס"
+  # בדיקת קיום פונקציות במסד בלי להריץ אותן: למשתמש אנונימי אין הרשאה, אז התשובה היא "אין הרשאה" (קיימת) או "לא נמצאה"
+  for fn in hdm_admin_broadcast_send:'{"p_id":0,"p_expected_count":0,"p_service_ack":false}' hdm_broadcast_claim_v3:'{"p_limit":0}' hdm_broadcast_claim_v2:'{"p_limit":0}' hdm_admin_broadcast_count:'{"p_audience":"all","p_kind":"service"}' hdm_broadcast_begin:'{"p_id":0}'; do
+    N=${fn%%:*}; B=${fn#*:}
+    C=$(curl -sS -m 30 -o /tmp/r.json -w '%{http_code}' -X POST "https://$PROD_REF.supabase.co/rest/v1/rpc/$N" -H "apikey: $PUBKEY" -H 'content-type: application/json' -d "$B")
+    ann notice "rpc-$N" "HTTP $C $(jq -r '(.code//"")+" "+((.message//"")|.[0:90])' /tmp/r.json 2>/dev/null)"
+  done
   ann notice "prod-result" "pubcheck: קריאה בלבד"; exit 0
 fi
 [ -n "$TOK" ] || stop "חסר טוקן (PRODUCTION_SUPABASE_TOKEN)"
