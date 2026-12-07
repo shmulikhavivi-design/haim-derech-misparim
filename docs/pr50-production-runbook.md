@@ -26,8 +26,12 @@ select
   (select md5(coalesce(string_agg(to_jsonb(s)::text, ',' order by s.profile_id), '')) from public.hdm_subscriptions s) as subs_md5,
   (select count(*) from auth.users) as users,
   (select count(*) from public.docs where collection='chats') as chats,
-  exists (select 1 from pg_trigger where tgname = 'hdm_target_email_on_interest')  as target_email_trigger,
-  (to_regclass('cron.job') is not null and exists (select 1 from cron.job where jobname ilike '%target%mail%' and active)) as target_email_cron_active;
+  exists (select 1 from pg_trigger where tgname = 'hdm_target_email_on_interest')  as target_email_trigger;
+```
+
+ובנוסף (קריאה בלבד) — המשימות המתוזמנות:
+```sql
+select jobname, schedule, active from cron.job order by jobname;
 ```
 
 **צפוי:**
@@ -37,10 +41,9 @@ select
 | plans | `free:0:false:false \| basic:2990:true:true \| plus:4890:true:true \| vip:7990:true:true` |
 | chats_read | `((collection = 'chats'::text) AND hdm_pair_has(id, hdm_me()))` |
 | fn_exists | `false` |
-| target_email_cron_active | `false` |
 
 - לרשום בצד את `manual_plus`, `paid_or_granted`, `subs_md5`, `users`, `chats` — להשוואה בשלב 3.
-- ⛔ **אם `target_email_cron_active` = true — לעצור.** אחרי השינוי גם משתמשי חינם ישלחו 🎯, ומיילי "❤️ מישהו מתעניין בך!" ייצאו ללקוחות. צריך אישור הבעלים קודם.
+- ⛔ **אם ברשימת המשימות יש משימה פעילה ששמה כולל `target` (התראת מייל על 🎯) — לעצור.** אחרי השינוי גם משתמשי חינם ישלחו 🎯, ומיילי "❤️ מישהו מתעניין בך!" ייצאו ללקוחות. צריך אישור הבעלים קודם.
 - ⛔ אם `plans` או `chats_read` שונים מהצפוי — לעצור ולהחזיר את התוצאה.
 
 ---
