@@ -2,8 +2,9 @@
 // חיים דרך מספרים — דיוור מרוכז: עיצוב המייל ושליחה מהתור (hdm_broadcast_recipients) דרך ה-API של Brevo.
 // לב הלוגיקה, בלי Deno.serve — כדי שאפשר לבדוק אותו עם fetch ו-rpc מדומים.
 // - בלי BREVO_API_KEY או MAIL_FROM: לא נוגעים בתור. DRY_RUN=1: לא שולחים ולא מסמנים.
-// - מניעת כפילות: כל נמען נתפס בשרת (hdm_broadcast_claim) לפני השליחה, ומסומן אחרי (hdm_broadcast_done).
-// - מגבלת קצב של Brevo (429) / תקלת שרת (5xx) / רשת: הנמען חוזר לתור בלי לנצל ניסיון, והריצה נעצרת.
+// - מניעת כפילות: כל נמען נתפס (hdm_broadcast_claim_v2), ורגע לפני השליחה עובר אטומית ל-sending (hdm_broadcast_begin) —
+//   שם נבדק שוב שהשליחה לא בוטלה ושהנמען לא הוסר. נמען ב-sending לא נשלח שוב לעולם.
+// - רק 429 של Brevo (המייל לא התקבל) חוזר לתור. תקלת תקשורת / 5xx = לא ידוע אם נשלח → סופי, בלי שליחה חוזרת.
 // - בכל מייל: כפתור כניסה לאפליקציה, קישור הסרה אישי, וכותרות List-Unsubscribe (הסרה בלחיצה אחת).
 // =====================================================================
 export const BREVO_URL = 'https://api.brevo.com/v3/smtp/email';
@@ -74,14 +75,18 @@ export async function sendBroadcastQueue(env: (k: string) => string, rpc: Rpc, f
   if (!key || !from) return { skipped: 'not_configured' };
   if (env('DRY_RUN') === '1') return { skipped: 'dry_run' };
   const oneClick = env('SUPABASE_URL').replace(/\/$/, '') + '/functions/v1/hdm-broadcast-mailer';
-  const { data, error } = await rpc('hdm_broadcast_claim', { p_limit: limit });
+  const { data, error } = await rpc('hdm_broadcast_claim_v2', { p_limit: limit });
   if (error) throw new Error('claim: ' + error.message);
   const list = (data ?? []) as BroadcastMail[];
-  let sent = 0, failed = 0, deferred = 0, stop = false;
+  let sent = 0, failed = 0, deferred = 0, skipped = 0, stop = false;
   for (const m of list) {
-    if (stop) {   // אחרי 429 / תקלת שרת — לא ממשיכים לנסות ברצף; מחזירים לתור
-      await markDone(rpc, m.id, false, 'deferred', true); deferred++; continue;
+    if (stop) {   // הריצה נעצרה (429 / תקלה): מי שעוד לא התחיל — חוזר לתור, לא נשלח
+      await rpcRetry(rpc, 'hdm_broadcast_release', { p_id: m.id }); deferred++; continue;
     }
+    // רגע לפני השליחה: אטומית pending → sending, ורק אם השליחה לא בוטלה והנמען עדיין מאשר דיוור
+    const go = await rpc('hdm_broadcast_begin', { p_id: m.id });
+    if (go.error) { await rpcRetry(rpc, 'hdm_broadcast_release', { p_id: m.id }); deferred++; stop = true; continue; }
+    if (go.data !== true) { skipped++; continue; }
     let ok = false, err = '', retry = false;
     try {
       const r = await fetchFn(BREVO_URL, {
@@ -91,19 +96,27 @@ export async function sendBroadcastQueue(env: (k: string) => string, rpc: Rpc, f
         signal: AbortSignal.timeout(20000),
       });
       ok = r.ok;
-      if (!ok) { err = 'brevo ' + r.status; retry = r.status === 429 || r.status >= 500; }
+      if (!ok) {
+        // רק 429 = Brevo לא קיבל את המייל → מותר לנסות שוב. 5xx = לא ידוע אם נשלח → סופי (בלי כפילות).
+        retry = r.status === 429;
+        err = 'brevo ' + r.status + (r.status >= 500 ? ' (unknown if delivered; not resent)' : '');
+      }
       await r.body?.cancel();
-    } catch (e) { err = 'network: ' + String(e).slice(0, 150); retry = true; }
-    await markDone(rpc, m.id, ok, ok ? null : err, retry);
-    if (ok) sent++; else if (retry) { deferred++; stop = true; } else failed++;
+    } catch (e) {
+      // תקלת תקשורת / זמן תם: ייתכן ש-Brevo כבר קיבל — לא שולחים שוב לעולם
+      err = 'network (unknown if delivered; not resent): ' + String(e).slice(0, 120);
+    }
+    await rpcRetry(rpc, 'hdm_broadcast_done', { p_id: m.id, p_ok: ok, p_error: ok ? null : err, p_retry: retry });
+    if (ok) sent++;
+    else { failed += retry ? 0 : 1; if (retry) deferred++; if (retry || /network|brevo 5/.test(err)) stop = true; }
   }
-  return { claimed: list.length, sent, failed, deferred };
+  return { claimed: list.length, sent, failed, deferred, skipped };
 }
 
-async function markDone(rpc: Rpc, id: number, ok: boolean, err: string | null, retry: boolean) {
+async function rpcRetry(rpc: Rpc, fn: string, args: Record<string, unknown>) {
   for (let i = 0; i < 3; i++) {
-    const { error } = await rpc('hdm_broadcast_done', { p_id: id, p_ok: ok, p_error: err, p_retry: retry });
+    const { error } = await rpc(fn, args);
     if (!error) return;
-    console.error('broadcast done failed', id, i, error.message);
+    console.error(fn + ' failed', args.p_id, i, error.message);
   }
 }

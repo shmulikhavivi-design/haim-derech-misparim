@@ -53,7 +53,7 @@ check "מנויים (כולל Plus ידני) ללא שינוי" "$SUBS" "$(q "se
 check "מסלולים ומחירים ללא שינוי" "$PLANS" "$(q "select md5(string_agg(to_jsonb(p)::text, ',' order by plan)) from public.hdm_plans p")"
 check "docs ללא שינוי" "$DOCS" "$(q "select md5(string_agg(collection||'|'||id||'|'||data::text, ',' order by collection, id)) from public.docs")"
 check "אנונימי לא יכול לשלוח / לספור" "false|false|true" "$(q "select has_function_privilege('anon','public.hdm_admin_broadcast_send(bigint,int)','execute')||'|'||has_function_privilege('anon','public.hdm_admin_broadcast_count(text)','execute')||'|'||has_function_privilege('anon','public.hdm_marketing_unsubscribe(uuid,text)','execute')")"
-check "האפליקציה לא יכולה לתפוס נמענים לשליחה" "false" "$(q "select has_function_privilege('authenticated','public.hdm_broadcast_claim(int)','execute')::text")"
+check "האפליקציה לא יכולה לתפוס נמענים לשליחה" "false" "$(q "select has_function_privilege('authenticated','public.hdm_broadcast_claim_v2(int)','execute')::text")"
 OUT=$("${P[@]}" -d prod -f "$F26" 2>&1) || true
 check "הרצה חוזרת נעצרת" "1" "$(echo "$OUT" | grep -c 'כבר מותקנת')"
 for t in 54_staging_broadcast_tests 52_staging_free_target_tests; do

@@ -1,15 +1,15 @@
 -- =====================================================================
--- PR #51 — התקנה חלק ב׳ מתוך ב׳: הטיוטה הראשונה (טיוטה בלבד, לא נשלחת) + משימה מתוזמנת לשולח + סימון גרסה.
--- להריץ רק אחרי שחלק א׳ הצליח ואחרי פריסת הפונקציה hdm-broadcast-mailer.
--- טרנזקציה עצמאית ("הכול או כלום"). לא שולח מיילים. הרצה חוזרת נעצרת.
+-- PR #51 — התקנה חלק ב׳ מתוך ב׳: הטיוטה הראשונה (טיוטה בלבד, לא נשלחת) + וידוא ששליחה אוטומטית כבויה + סימון גרסה.
+-- נבנה אוטומטית מ-26_production_broadcast.sql (scripts/release/build_broadcast_split.py).
+-- להריץ רק אחרי שחלק א׳ הצליח. טרנזקציה עצמאית ("הכול או כלום"). לא שולח מיילים. הרצה חוזרת נעצרת.
 -- =====================================================================
 begin;
 do $$ begin
   if to_regclass('public.hdm_release_marker') is null and to_regclass('public.hdm_staging_marker') is null then
     raise exception 'עצירה: זה לא מסד מאובטח של האפליקציה. שום דבר לא שונה.';
   end if;
-  if to_regclass('public.hdm_broadcasts') is null or to_regprocedure('public.hdm_broadcast_claim(int)') is null then
-    raise exception 'עצירה: קודם חלק א׳. שום דבר לא שונה.';
+  if to_regclass('public.hdm_broadcasts') is null or to_regprocedure('public.hdm_broadcast_begin(bigint)') is null then
+    raise exception 'עצירה: קודם חלק א׳ (הגרסה המעודכנת). שום דבר לא שונה.';
   end if;
   if exists (select 1 from public.hdm_broadcasts) then
     raise exception 'עצירה: חלק ב׳ כבר הותקן (יש כבר טיוטה). שום דבר לא שונה.';
@@ -28,37 +28,27 @@ insert into public.hdm_broadcasts (subject, body_text, audience, status) values 
   'all', 'draft');
 
 -- ---------------------------------------------------------------------
--- 8. משימה מתוזמנת (רק אם pg_cron + hdm_cron_secret קיימים; אחרת — הודעה בלבד)
+-- 8. שליחה אוטומטית כבויה: אין משימה מתוזמנת (ואם קיימת בשם הזה — מוסרת). הפעלה בקובץ נפרד 26c, רק באישור.
 -- ---------------------------------------------------------------------
-do $$
-declare ref text := case when to_regclass('public.hdm_staging_marker') is not null then 'ousepgdvzammgkxkweze' else 'qtspzigjlbtckqfyaubp' end; ok boolean := false;
-begin
-  if to_regclass('cron.job') is not null and to_regclass('vault.decrypted_secrets') is not null then
-    execute 'select exists (select 1 from vault.decrypted_secrets where name = ''hdm_cron_secret'' and length(decrypted_secret) >= 32)' into ok;
+do $$ begin
+  if to_regclass('cron.job') is not null then
+    execute 'select cron.unschedule(jobid) from cron.job where jobname = ''hdm-broadcast-mailer''';
   end if;
-  if not ok then
-    raise notice 'pg_cron / hdm_cron_secret לא קיימים — המשימה המתוזמנת לא נוצרה (אפשר לשלוח מלוח הניהול).';
-    return;
-  end if;
-  execute 'select cron.unschedule(jobid) from cron.job where jobname = ''hdm-broadcast-mailer''';
-  execute 'select cron.schedule($1, $2, $3)' using 'hdm-broadcast-mailer', '*/5 * * * *', format($job$
-    select net.http_post(
-      url := 'https://%s.supabase.co/functions/v1/hdm-broadcast-mailer',
-      headers := jsonb_build_object('content-type', 'application/json',
-                   'x-hdm-cron', (select decrypted_secret from vault.decrypted_secrets where name = 'hdm_cron_secret')),
-      body := '{}'::jsonb, timeout_milliseconds := 60000);
-  $job$, ref);
 end $$;
 
 -- ---------------------------------------------------------------------
 -- בדיקות אחרי (נכשל = הכול מתבטל)
 -- ---------------------------------------------------------------------
 do $$
-declare b hdm_bc_pre%rowtype;
+declare b hdm_bc_pre%rowtype; cron_on boolean := false;
 begin
   select * into b from hdm_bc_pre;
   if b.u <> (select count(*) from auth.users) or b.d <> (select count(*) from public.docs) then raise exception 'עצירה: משתמשים / נתונים השתנו.'; end if;
   if b.s is distinct from (select md5(coalesce(string_agg(to_jsonb(s)::text, ',' order by s.profile_id), '')) from public.hdm_subscriptions s) then raise exception 'עצירה: מנויים השתנו.'; end if;
+  if to_regclass('cron.job') is not null then
+    execute 'select exists (select 1 from cron.job where jobname = ''hdm-broadcast-mailer'')' into cron_on;
+    if cron_on then raise exception 'עצירה: שליחה אוטומטית אמורה להיות כבויה.'; end if;
+  end if;
   if (select count(*) from public.hdm_marketing_prefs where opted_in) <> 0 then raise exception 'עצירה: אף משתמש לא אמור להיות מאושר לדיוור.'; end if;
   if (select count(*) from public.hdm_broadcasts) <> 1 or (select count(*) from public.hdm_broadcasts where status <> 'draft') <> 0
      or (select count(*) from public.hdm_broadcast_recipients) <> 0 then
@@ -67,7 +57,7 @@ begin
 end $$;
 do $$ begin
   if to_regclass('public.hdm_release_marker') is not null then
-    insert into public.hdm_release_marker (version, note) values ('production_broadcast_v1', 'דיוור מרוכז מלוח הניהול (טיוטה ראשונה בלבד)');
+    insert into public.hdm_release_marker (version, note) values ('production_broadcast_v1', 'דיוור מרוכז מלוח הניהול (טיוטה ראשונה בלבד, שליחה אוטומטית כבויה)');
   end if;
 end $$;
 commit;

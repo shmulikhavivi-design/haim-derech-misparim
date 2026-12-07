@@ -11,12 +11,17 @@
 --   • פונקציות משתמש: מצב ההסכמה שלי / שינוי ההסכמה; הסרה לפי אסימון (גם בלי התחברות — מהקישור במייל).
 --   • פונקציות לשולח (service_role בלבד): תפיסת נמענים לשליחה וסימון תוצאה.
 --   • טיוטה ראשונה: "❤️ מתנה חדשה…" — טיוטה בלבד, לא נשלחת.
---   • משימה מתוזמנת (כל 5 דקות) לפונקציה hdm-broadcast-mailer — רק אם pg_cron והסוד hdm_cron_secret קיימים.
+--   • אין משימה מתוזמנת בשלב הזה (שליחה אוטומטית כבויה). השולח פועל רק כשמנהל לוחץ בלוח הניהול.
+--     הפעלה אוטומטית — קובץ נפרד (26c), רק באישור הבעלים.
+-- גרסת שולח: hdm_broadcast_claim_v2 — שולח מגרסה קודמת (אם נפרס) נכשל כבר בשלב הראשון ולא שולח כלום.
+-- מניעת שליחה כפולה: כל נמען עובר pending → sending (רגע לפני השליחה, אטומית) → sent / failed. נמען שכבר "sending"
+--   לא נשלח שוב לעולם — גם בתקלת תקשורת (תוצאה לא ידועה = failed, בלי ניסיון חוזר). רק 429 של Brevo (לא התקבל) חוזר לתור.
+-- ביטול / הסרה: נבדקים שוב רגע לפני כל מייל (hdm_broadcast_begin). מייל לא יוצא לנמען שהוסר או לשליחה שבוטלה.
 -- מי מקבל: רק משתמש שאישר דיוור בעצמו, עם מייל מאומת, חשבון ופרופיל קיימים, לא חסום גיל, לא משתמש בדיקה,
 -- ושלא הסיר את עצמו. הסרה אחרי שהשליחה התחילה — המייל לא יישלח אליו.
 -- מה לא משתנה: מנויים, חיובים, Plus ידני, מסלולים, הרשאות משתמשים, פרופילים, שיחות.
 -- "הכול או כלום". הרצה חוזרת נעצרת בלי לשנות דבר.
--- ביטול מלא (אם יידרש): select cron.unschedule('hdm-broadcast-mailer'); drop table public.hdm_broadcast_recipients, public.hdm_broadcasts,
+-- ביטול מלא (אם יידרש): drop table public.hdm_broadcast_recipients, public.hdm_broadcasts,
 --   public.hdm_broadcast_settings, public.hdm_marketing_prefs cascade; ואת הפונקציות hdm_marketing_* / hdm_admin_broadcast_* / hdm_broadcast_*.
 -- =====================================================================
 begin;
@@ -71,7 +76,7 @@ create table public.hdm_broadcast_recipients (
   broadcast_id bigint not null references public.hdm_broadcasts(id) on delete cascade,
   user_id      uuid not null,
   is_test      boolean not null default false,
-  status       text not null default 'pending' check (status in ('pending', 'sent', 'failed', 'skipped')),
+  status       text not null default 'pending' check (status in ('pending', 'sending', 'sent', 'failed', 'skipped')),
   attempts     int not null default 0,
   claimed_at   timestamptz,
   sent_at      timestamptz,
@@ -82,10 +87,12 @@ create table public.hdm_broadcast_recipients (
 create unique index hdm_broadcast_recipients_once on public.hdm_broadcast_recipients (broadcast_id, user_id) where not is_test;
 create index hdm_broadcast_recipients_pending on public.hdm_broadcast_recipients (id) where status = 'pending';
 create index hdm_broadcast_recipients_sent_at on public.hdm_broadcast_recipients (sent_at) where sent_at is not null;
+create index hdm_broadcast_recipients_inflight on public.hdm_broadcast_recipients (claimed_at) where status = 'sending';
 create table public.hdm_broadcast_settings (
   id          int primary key default 1 check (id = 1),
   daily_limit int not null default 250 check (daily_limit between 1 and 100000),
-  per_run     int not null default 25  check (per_run between 1 and 500)
+  per_run     int not null default 25  check (per_run between 1 and 500),
+  paused      boolean not null default false     -- עצירת חירום: true = שום מייל (חוץ ממייל ניסיון למנהל) לא יוצא
 );
 insert into public.hdm_broadcast_settings default values;
 alter table public.hdm_marketing_prefs      enable row level security;
@@ -190,13 +197,14 @@ begin
   perform public.hdm_broadcast_require_admin();
   if coalesce(p_audience, 'all') not in ('all', 'free', 'basic', 'plus', 'vip') then raise exception 'HDM_INVALID_AUDIENCE' using errcode = 'P0001'; end if;
   select * into s from public.hdm_broadcast_settings where id = 1;
-  select count(*) into sent24 from public.hdm_broadcast_recipients where sent_at > now() - interval '24 hours';
+  select count(*) into sent24 from public.hdm_broadcast_recipients
+   where sent_at > now() - interval '24 hours' or (status in ('sending', 'failed') and claimed_at > now() - interval '24 hours');
   return jsonb_build_object(
     'audience', coalesce(p_audience, 'all'),
     'count', (select count(*) from public.hdm_broadcast_eligible(p_audience)),
     'byPlan', (select coalesce(jsonb_object_agg(plan, n), '{}'::jsonb) from (select plan, count(*) n from public.hdm_broadcast_eligible('all') group by plan) x),
     'optedInTotal', (select count(*) from public.hdm_marketing_prefs where opted_in),
-    'dailyLimit', s.daily_limit, 'sentLast24h', sent24);
+    'dailyLimit', s.daily_limit, 'sentLast24h', sent24, 'paused', s.paused, 'autoSend', false);
 end $$;
 
 create function public.hdm_admin_broadcast_save(p_id bigint, p_subject text, p_body text, p_audience text default 'all')
@@ -281,7 +289,7 @@ begin
            b.finished_at as "finishedAt", b.recipients, b.last_test_at as "lastTestAt",
            (select count(*) from public.hdm_broadcast_recipients r where r.broadcast_id = b.id and not r.is_test and r.status = 'sent')    as sent,
            (select count(*) from public.hdm_broadcast_recipients r where r.broadcast_id = b.id and not r.is_test and r.status = 'failed')  as failed,
-           (select count(*) from public.hdm_broadcast_recipients r where r.broadcast_id = b.id and not r.is_test and r.status = 'pending') as pending,
+           (select count(*) from public.hdm_broadcast_recipients r where r.broadcast_id = b.id and not r.is_test and r.status in ('pending', 'sending')) as pending,
            (select count(*) from public.hdm_broadcast_recipients r where r.broadcast_id = b.id and not r.is_test and r.status = 'skipped') as skipped,
            (select r.status from public.hdm_broadcast_recipients r where r.broadcast_id = b.id and r.is_test order by r.id desc limit 1) as "lastTestStatus"
       from public.hdm_broadcasts b order by b.id desc limit least(greatest(coalesce(p_limit, 50), 1), 200)) x);
@@ -289,31 +297,38 @@ end $$;
 
 -- ---------------------------------------------------------------------
 -- 5. השולח (פונקציית hdm-broadcast-mailer, service_role בלבד)
+--    מצבי נמען: pending (לא נשלח) → sending (נשלח עכשיו ל-Brevo, אטומית) → sent / failed. skipped = לא יישלח.
+--    כלל הזהב: נמען שעבר ל-sending לא חוזר ל-pending אלא אם Brevo החזיר 429 (= המייל לא התקבל אצלו).
 -- ---------------------------------------------------------------------
--- תופס עד p_limit נמענים (ניסיונות קודם), בתוך המגבלה היומית. מי שהסיר את עצמו — מסומן skipped ולא נשלח.
-create function public.hdm_broadcast_claim(p_limit int default 25)
+-- תופס עד p_limit נמענים (ניסיונות קודם), בתוך המגבלה היומית. לא שולח ולא מסמן "נשלח" — רק שומר אותם לריצה הזו.
+create function public.hdm_broadcast_claim_v2(p_limit int default 25)
 returns table (id bigint, broadcast_id bigint, is_test boolean, to_email text, subject text, body_text text, unsub_token uuid)
 language plpgsql volatile security definer set search_path = '' as $$
 #variable_conflict use_column
 declare s public.hdm_broadcast_settings%rowtype; room int;
 begin
   select * into s from public.hdm_broadcast_settings where id = 1;
-  -- הסרות שקרו בינתיים
+  -- מייל שנשלח ל-Brevo בלי תוצאה ידועה (קריסה / תקשורת): לא נשלח שוב לעולם — מסומן failed
+  update public.hdm_broadcast_recipients r set status = 'failed', last_error = 'no_result_after_send (may have been delivered; never resent)'
+   where r.status = 'sending' and r.claimed_at < now() - interval '15 minutes';
+  -- הסרות שקרו בינתיים / משתמש שנמחק
   update public.hdm_broadcast_recipients r set status = 'skipped', last_error = 'unsubscribed'
    where r.status = 'pending' and not r.is_test
      and not exists (select 1 from public.hdm_marketing_prefs m where m.user_id = r.user_id and m.opted_in);
   update public.hdm_broadcast_recipients r set status = 'skipped', last_error = 'no_email'
    where r.status = 'pending' and not exists (select 1 from auth.users u where u.id = r.user_id and u.email like '%@%' and u.deleted_at is null);
   perform public.hdm_broadcast_finalize(b.id) from public.hdm_broadcasts b where b.status = 'sending';
-  room := greatest(s.daily_limit - (select count(*) from public.hdm_broadcast_recipients x where x.sent_at > now() - interval '24 hours'), 0);
+  room := greatest(s.daily_limit - (select count(*) from public.hdm_broadcast_recipients x
+                                     where x.sent_at > now() - interval '24 hours'
+                                        or (x.status in ('sending', 'failed') and x.claimed_at > now() - interval '24 hours')), 0);
   return query
   with c as (
-    update public.hdm_broadcast_recipients r set claimed_at = now(), attempts = r.attempts + 1
+    update public.hdm_broadcast_recipients r set claimed_at = now()
      where r.id in (select x.id from public.hdm_broadcast_recipients x
                      join public.hdm_broadcasts b on b.id = x.broadcast_id
-                    where x.status = 'pending' and x.attempts < 3
-                      and (x.claimed_at is null or x.claimed_at < now() - interval '10 minutes')
-                      and (x.is_test or b.status = 'sending')
+                    where x.status = 'pending'
+                      and (x.claimed_at is null or x.claimed_at < now() - interval '10 minutes')   -- נתפס ולא התחיל = לא נשלח; בטוח לתפוס שוב
+                      and (x.is_test or (b.status = 'sending' and not s.paused))
                     order by x.is_test desc, x.id
                     limit least(greatest(coalesce(p_limit, s.per_run), 1), s.per_run, room)
                     for update of x skip locked)
@@ -326,18 +341,56 @@ begin
    order by c.id;
 end $$;
 
--- p_retry = true: תקלה זמנית (למשל מגבלת קצב של Brevo) — חוזר לתור בלי לנצל ניסיון
+-- רגע לפני כל מייל: pending → sending, אטומית, רק אם עדיין מותר לשלוח (השליחה לא בוטלה, לא בעצירת חירום,
+-- והנמען עדיין מאשר דיוור). true = לשלוח עכשיו, פעם אחת. false = לא לשלוח (ואז הוא מסומן skipped אם צריך).
+create function public.hdm_broadcast_begin(p_id bigint)
+returns boolean language plpgsql volatile security definer set search_path = '' as $$
+declare ok bigint; r public.hdm_broadcast_recipients%rowtype; why text;
+begin
+  update public.hdm_broadcast_recipients x set status = 'sending', claimed_at = now(), attempts = x.attempts + 1
+   where x.id = p_id and x.status = 'pending'
+     and (x.is_test
+          or (exists (select 1 from public.hdm_broadcasts b where b.id = x.broadcast_id and b.status = 'sending')
+              and not (select paused from public.hdm_broadcast_settings where id = 1)
+              and exists (select 1 from public.hdm_marketing_prefs m where m.user_id = x.user_id and m.opted_in)))
+     and exists (select 1 from auth.users u where u.id = x.user_id and u.email like '%@%' and u.deleted_at is null)
+  returning x.id into ok;
+  if ok is not null then return true; end if;
+  select * into r from public.hdm_broadcast_recipients where id = p_id;
+  if r.id is not null and r.status = 'pending' then
+    why := case
+      when not exists (select 1 from auth.users u where u.id = r.user_id and u.email like '%@%' and u.deleted_at is null) then 'no_email'
+      when not r.is_test and not exists (select 1 from public.hdm_broadcasts b where b.id = r.broadcast_id and b.status = 'sending') then 'canceled'
+      when not r.is_test and not exists (select 1 from public.hdm_marketing_prefs m where m.user_id = r.user_id and m.opted_in) then 'unsubscribed'
+      else null end;   -- עצירת חירום: נשאר בתור
+    if why is not null then
+      update public.hdm_broadcast_recipients set status = 'skipped', last_error = why where id = p_id and status = 'pending';
+      perform public.hdm_broadcast_finalize(r.broadcast_id);
+    else
+      update public.hdm_broadcast_recipients set claimed_at = null where id = p_id and status = 'pending';
+    end if;
+  end if;
+  return false;
+end $$;
+
+-- נמען שנתפס ולא נשלח בכלל (הריצה נעצרה לפניו): חוזר לתור. רק ממצב pending — לא נוגע במי שכבר נשלח.
+create function public.hdm_broadcast_release(p_id bigint)
+returns void language sql volatile security definer set search_path = '' as $$
+  update public.hdm_broadcast_recipients set claimed_at = null where id = p_id and status = 'pending'
+$$;
+
+-- תוצאת השליחה (רק לנמען במצב sending).
+-- p_retry = true רק כש-Brevo החזיר 429 (המייל לא התקבל): חוזר לתור (עד 5 ניסיונות). כל תוצאה אחרת — סופית.
 create function public.hdm_broadcast_done(p_id bigint, p_ok boolean, p_error text default null, p_retry boolean default false)
 returns void language plpgsql volatile security definer set search_path = '' as $$
 declare bid bigint;
 begin
   update public.hdm_broadcast_recipients r set
-    status     = case when p_ok then 'sent' when p_retry then 'pending' when r.attempts >= 3 then 'failed' else 'pending' end,
+    status     = case when p_ok then 'sent' when p_retry and r.attempts < 5 then 'pending' else 'failed' end,
     sent_at    = case when p_ok then now() else r.sent_at end,
-    attempts   = case when p_retry and not p_ok then greatest(r.attempts - 1, 0) else r.attempts end,
-    claimed_at = case when p_ok then r.claimed_at else null end,
+    claimed_at = case when not p_ok and p_retry and r.attempts < 5 then null else r.claimed_at end,
     last_error = case when p_ok then null else left(p_error, 300) end
-   where r.id = p_id and r.status = 'pending'
+   where r.id = p_id and r.status = 'sending'
   returning r.broadcast_id into bid;
   if bid is not null then perform public.hdm_broadcast_finalize(bid); end if;
 end $$;
@@ -350,7 +403,7 @@ begin
                   then 'partial' else 'sent' end,
     finished_at = now(), updated_at = now()
    where b.id = p_bid and b.status = 'sending'
-     and not exists (select 1 from public.hdm_broadcast_recipients r where r.broadcast_id = b.id and not r.is_test and r.status = 'pending');
+     and not exists (select 1 from public.hdm_broadcast_recipients r where r.broadcast_id = b.id and not r.is_test and r.status in ('pending', 'sending'));
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -359,14 +412,16 @@ end $$;
 revoke all on function public.hdm_marketing_get(), public.hdm_marketing_set(boolean, text), public.hdm_marketing_unsubscribe(uuid, text),
   public.hdm_admin_broadcast_count(text), public.hdm_admin_broadcast_save(bigint, text, text, text), public.hdm_admin_broadcast_test(bigint),
   public.hdm_admin_broadcast_send(bigint, int), public.hdm_admin_broadcast_cancel(bigint), public.hdm_admin_broadcast_list(int),
-  public.hdm_broadcast_claim(int), public.hdm_broadcast_done(bigint, boolean, text, boolean), public.hdm_broadcast_finalize(bigint)
+  public.hdm_broadcast_claim_v2(int), public.hdm_broadcast_done(bigint, boolean, text, boolean), public.hdm_broadcast_finalize(bigint),
+  public.hdm_broadcast_begin(bigint), public.hdm_broadcast_release(bigint)
   from public, anon, authenticated;
 grant execute on function public.hdm_marketing_get(), public.hdm_marketing_set(boolean, text),
   public.hdm_admin_broadcast_count(text), public.hdm_admin_broadcast_save(bigint, text, text, text), public.hdm_admin_broadcast_test(bigint),
   public.hdm_admin_broadcast_send(bigint, int), public.hdm_admin_broadcast_cancel(bigint), public.hdm_admin_broadcast_list(int)
   to authenticated;
 grant execute on function public.hdm_marketing_unsubscribe(uuid, text) to anon, authenticated, service_role;
-grant execute on function public.hdm_broadcast_claim(int), public.hdm_broadcast_done(bigint, boolean, text, boolean), public.hdm_broadcast_finalize(bigint)
+grant execute on function public.hdm_broadcast_claim_v2(int), public.hdm_broadcast_done(bigint, boolean, text, boolean), public.hdm_broadcast_finalize(bigint),
+  public.hdm_broadcast_begin(bigint), public.hdm_broadcast_release(bigint)
   to service_role;
 
 -- ---------------------------------------------------------------------
@@ -378,45 +433,36 @@ insert into public.hdm_broadcasts (subject, body_text, audience, status) values 
   'all', 'draft');
 
 -- ---------------------------------------------------------------------
--- 8. משימה מתוזמנת (רק אם pg_cron + hdm_cron_secret קיימים; אחרת — הודעה בלבד)
+-- 8. שליחה אוטומטית כבויה: אין משימה מתוזמנת (ואם קיימת בשם הזה — מוסרת). הפעלה בקובץ נפרד 26c, רק באישור.
 -- ---------------------------------------------------------------------
-do $$
-declare ref text := case when to_regclass('public.hdm_staging_marker') is not null then 'ousepgdvzammgkxkweze' else 'qtspzigjlbtckqfyaubp' end; ok boolean := false;
-begin
-  if to_regclass('cron.job') is not null and to_regclass('vault.decrypted_secrets') is not null then
-    execute 'select exists (select 1 from vault.decrypted_secrets where name = ''hdm_cron_secret'' and length(decrypted_secret) >= 32)' into ok;
+do $$ begin
+  if to_regclass('cron.job') is not null then
+    execute 'select cron.unschedule(jobid) from cron.job where jobname = ''hdm-broadcast-mailer''';
   end if;
-  if not ok then
-    raise notice 'pg_cron / hdm_cron_secret לא קיימים — המשימה המתוזמנת לא נוצרה (אפשר לשלוח מלוח הניהול).';
-    return;
-  end if;
-  execute 'select cron.unschedule(jobid) from cron.job where jobname = ''hdm-broadcast-mailer''';
-  execute 'select cron.schedule($1, $2, $3)' using 'hdm-broadcast-mailer', '*/5 * * * *', format($job$
-    select net.http_post(
-      url := 'https://%s.supabase.co/functions/v1/hdm-broadcast-mailer',
-      headers := jsonb_build_object('content-type', 'application/json',
-                   'x-hdm-cron', (select decrypted_secret from vault.decrypted_secrets where name = 'hdm_cron_secret')),
-      body := '{}'::jsonb, timeout_milliseconds := 60000);
-  $job$, ref);
 end $$;
 
 -- ---------------------------------------------------------------------
 -- 9. בדיקות אחרי (נכשל = הכול מתבטל)
 -- ---------------------------------------------------------------------
 do $$
-declare b hdm_bc_pre%rowtype;
+declare b hdm_bc_pre%rowtype; cron_on boolean := false;
 begin
   select * into b from hdm_bc_pre;
   if b.u <> (select count(*) from auth.users) or b.d <> (select count(*) from public.docs) then raise exception 'עצירה: משתמשים / נתונים השתנו.'; end if;
   if b.s is distinct from (select md5(coalesce(string_agg(to_jsonb(s)::text, ',' order by s.profile_id), '')) from public.hdm_subscriptions s) then raise exception 'עצירה: מנויים השתנו.'; end if;
   if b.p is distinct from (select md5(coalesce(string_agg(to_jsonb(p)::text, ',' order by p.plan), '')) from public.hdm_plans p) then raise exception 'עצירה: מסלולים השתנו.'; end if;
   if b.a <> (select count(*) from public.hdm_admins) then raise exception 'עצירה: מנהלים השתנו.'; end if;
+  if to_regclass('cron.job') is not null then
+    execute 'select exists (select 1 from cron.job where jobname = ''hdm-broadcast-mailer'')' into cron_on;
+    if cron_on then raise exception 'עצירה: שליחה אוטומטית אמורה להיות כבויה.'; end if;
+  end if;
   if (select count(*) from public.hdm_marketing_prefs where opted_in) <> 0 then raise exception 'עצירה: אף משתמש לא אמור להיות מאושר לדיוור.'; end if;
   if (select count(*) from public.hdm_broadcasts where status <> 'draft') <> 0 or (select count(*) from public.hdm_broadcast_recipients) <> 0 then
     raise exception 'עצירה: נוצרה שליחה (אמורה להיות טיוטה בלבד).';
   end if;
   if has_function_privilege('anon', 'public.hdm_admin_broadcast_send(bigint, int)', 'execute')
-     or has_function_privilege('authenticated', 'public.hdm_broadcast_claim(int)', 'execute') then
+     or has_function_privilege('authenticated', 'public.hdm_broadcast_claim_v2(int)', 'execute')
+     or has_function_privilege('authenticated', 'public.hdm_broadcast_begin(bigint)', 'execute') then
     raise exception 'עצירה: הרשאות לא נכונות.';
   end if;
 end $$;

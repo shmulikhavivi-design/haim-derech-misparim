@@ -7606,7 +7606,8 @@
         if($('bc-aud').value !== aud) return;
         bc.count = r.count; bc.countAud = aud;
         el.innerHTML = '👥 <b>' + r.count + '</b> נמענים (' + esc(AUD[aud]) + ')' + (r.count === 0 ? ' — עדיין אין משתמשים שאישרו קבלת דיוור' : '');
-        $('bc-limits').textContent = 'אישרו דיוור: ' + (r.optedInTotal || 0) + ' · מגבלת שליחה: ' + r.dailyLimit + ' מיילים ב-24 שעות (נשלחו ' + (r.sentLast24h || 0) + '). שליחה גדולה יותר מתפרסת אוטומטית.';
+        $('bc-limits').textContent = (r.paused ? '⛔ עצירת חירום פעילה — שום מייל לא יוצא. ' : '') + 'אישרו דיוור: ' + (r.optedInTotal || 0)
+          + ' · מגבלת שליחה: ' + r.dailyLimit + ' מיילים ב-24 שעות (נשלחו ' + (r.sentLast24h || 0) + '). המיילים יוצאים רק כשהמסך הזה פתוח.';
       }catch(e){ el.textContent = errText(e); }
     };
     async function save(){
@@ -7689,8 +7690,12 @@
           + (x.status === 'sending' || x.status === 'draft' ? '<button type="button" onclick="hdmBcCancel(' + x.id + ')">ביטול</button>' : '')
           + '</div>';
       }).join('') || '<div class="adm-meta">עדיין אין שליחות.</div>';
-      if(bc.list.some(function(x){ return x.status === 'sending' || x.lastTestStatus === 'pending'; })){
-        clearTimeout(bc.poll); bc.poll = setTimeout(function(){ if(hdmLayerOpen('bc-screen')) hdmBcLoadList(); }, 15000);
+      // שליחה אוטומטית כבויה: כל עוד המסך פתוח ויש מיילים בתור — מפעילים את השולח (מנה של עד 10) כל 15 שניות
+      if(bc.list.some(function(x){ return (x.status === 'sending' && x.pending > 0) || x.lastTestStatus === 'pending'; })){
+        clearTimeout(bc.poll);
+        bc.poll = setTimeout(function(){ if(hdmLayerOpen('bc-screen')) kick().then(hdmBcLoadList); }, 15000);
+        if(bc.list.some(function(x){ return x.status === 'sending' && x.pending > 0; }))
+          status('📤 השליחה מתקדמת כל עוד המסך הזה פתוח (שליחה אוטומטית כבויה). אפשר לסגור ולחזור — ההמשך מאותה נקודה, בלי כפילויות.');
       }
     };
 
