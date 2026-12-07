@@ -35,7 +35,7 @@ ann(){ # $1 = notice|error, $2 = כותרת, $3 = טקסט
 }
 stop(){ say "⛔ עצירה: $*"; ann error "staging-db" "⛔ עצירה: $*"; exit 1; }
 
-case "$MODE" in e2esignupmain|e2esignupnew|e2etargetlock|e2etargetmarknew|install49|tests50|e2etargetmail|defdump|defhash|e2elivetwo|e2ecombo|install47|tests48|e2epay|e2eage|e2elivefinal|e2enoempty|e2eautoupdate|e2elivecode|e2etargetmark|install45|tests46|e2efreelevel|e2egolive|install43|tests44|install42|install40|tests41|install38|tests39|e2eadminpanel|e2excdev|check|install36|tests37|e2eworker|install30|tests31|e2evip|install32|tests33|e2ecard|install34|tests35|e2ealerts|install03|install04|install05|tests02|e2e|smtp|smtpfix|authflow|advisors|sslfix|install06|tests07|install08|tests09|install10|tests11|e2eadmin|audit|install12|tests13|mailnet|hookwire|authcfg|perms|install14|tests15|install16|install17|tests18|e2ebilling|install19|tests20|install21|tests22|install23|install24|tests25|install26|tests27|install28|tests29|growsecrets|e2egrow|e2emco|e2eflow|growperms|vaultnames|e2ecancellive|e2esignup|e2esignupreal|e2edesign) ;; *) stop "מצב לא מוכר: $MODE";; esac
+case "$MODE" in install51|tests52|e2efreetarget|e2esignupmain|e2esignupnew|e2etargetlock|e2etargetmarknew|install49|tests50|e2etargetmail|defdump|defhash|e2elivetwo|e2ecombo|install47|tests48|e2epay|e2eage|e2elivefinal|e2enoempty|e2eautoupdate|e2elivecode|e2etargetmark|install45|tests46|e2efreelevel|e2egolive|install43|tests44|install42|install40|tests41|install38|tests39|e2eadminpanel|e2excdev|check|install36|tests37|e2eworker|install30|tests31|e2evip|install32|tests33|e2ecard|install34|tests35|e2ealerts|install03|install04|install05|tests02|e2e|smtp|smtpfix|authflow|advisors|sslfix|install06|tests07|install08|tests09|install10|tests11|e2eadmin|audit|install12|tests13|mailnet|hookwire|authcfg|perms|install14|tests15|install16|install17|tests18|e2ebilling|install19|tests20|install21|tests22|install23|install24|tests25|install26|tests27|install28|tests29|growsecrets|e2egrow|e2emco|e2eflow|growperms|vaultnames|e2ecancellive|e2esignup|e2esignupreal|e2edesign) ;; *) stop "מצב לא מוכר: $MODE";; esac
 
 # ---- growsecrets: רק האם סודות Grow קיימים בסביבה staging (לא מדפיס ערכים, לא מתחבר לשום דבר) ----
 if [ "$MODE" = "growsecrets" ]; then
@@ -675,6 +675,14 @@ if [ "$MODE" = "e2etargetmark" ]; then
   [ $RC -eq 0 ] || stop "בדיקת הדפדפן של סימון 🎯 נכשלה (ראו פלט)."
   ann notice "staging-result" "✅ e2etargetmark: $(echo "$OUT" | grep '^SUMMARY' | tail -1)"; exit 0
 fi
+if [ "$MODE" = "e2efreetarget" ]; then
+  STAGING_PUBLISHABLE_KEY=$(sed -n "s/^ *var STAGING_PUBLISHABLE_KEY = '\(sb_publishable_[A-Za-z0-9_-]*\)'.*/\1/p" "$ROOT/staging.html" | head -1); export STAGING_PUBLISHABLE_KEY
+  case "${STAGING_PUBLISHABLE_KEY:-}" in sb_publishable_*) ;; *) stop "חסר מפתח ציבורי של Staging.";; esac
+  OUT=$(STAGING_DB_URL="$URL" PAGE_NEW="$ROOT/scripts/staging_e2e/freetarget/staging.html" timeout 600 python3 "$ROOT/scripts/staging_e2e/e2e_free_target.py" 2>&1) && RC=0 || RC=$?
+  echo "$OUT"; ann notice "staging-e2e" "$(echo "$OUT" | grep -E '^(PASS|FAIL|SUMMARY|ERROR)|ניקוי|Traceback' | tail -n 40)"
+  [ $RC -eq 0 ] || stop "בדיקת הדפדפן של 🎯 במסלול חינם נכשלה (ראו פלט)."
+  ann notice "staging-result" "✅ e2efreetarget: $(echo "$OUT" | grep '^SUMMARY' | tail -1)"; exit 0
+fi
 if [ "$MODE" = "e2efreelevel" ]; then
   STAGING_PUBLISHABLE_KEY=$(sed -n "s/^ *var STAGING_PUBLISHABLE_KEY = '\(sb_publishable_[A-Za-z0-9_-]*\)'.*/\1/p" "$ROOT/staging.html" | head -1); export STAGING_PUBLISHABLE_KEY
   case "${STAGING_PUBLISHABLE_KEY:-}" in sb_publishable_*) ;; *) stop "חסר מפתח ציבורי של Staging.";; esac
@@ -922,6 +930,8 @@ case "$MODE" in
   install36) FILE="$SQLDIR/36_staging_billing_alerts_more.sql" ;;
   install38) FILE="$SQLDIR/38_staging_admin_panel.sql" ;;
   tests50)   FILE="$SQLDIR/50_staging_target_email_tests.sql" ;;
+  install51) FILE="$SQLDIR/51_staging_free_target.sql" ;;
+  tests52)   FILE="$SQLDIR/52_staging_free_target_tests.sql" ;;
   install47) FILE="$SQLDIR/47_staging_card_sweep.sql" ;;
   tests48)   FILE="$SQLDIR/48_staging_card_sweep_tests.sql" ;;
   install45) FILE="$SQLDIR/45_staging_free_match_level.sql" ;;
@@ -941,6 +951,16 @@ echo "$OUT"; { echo '```'; echo "$OUT" | tail -n 120; echo '```'; } >> "$SUMMARY
 ann notice "staging-output" "$(echo "$OUT" | grep -E '❌|✅|סיכום|ERROR|עצירה' | tail -n 90)"
 [ $RC -eq 0 ] || stop "$(basename "$FILE") נעצר או נכשל (ראו פלט). ההרצה היא 'הכול או כלום'."
 
+if [ "$MODE" = "tests52" ]; then
+  SUMM=$(echo "$OUT" | grep -oE 'עברו [0-9]+ מתוך [0-9]+' | tail -1); N1=$(echo "$SUMM" | awk '{print $2}'); N2=$(echo "$SUMM" | awk '{print $4}')
+  [ -n "$N1" ] && [ "$N1" = "$N2" ] || stop "לא כל בדיקות 🎯 במסלול חינם עברו ($SUMM)."
+  LEFT=$("${RO[@]}" "${PSQL[@]}" -At -c "select count(*) from auth.users where email like 'ft%@example.invalid'")
+  [ "$LEFT" = "0" ] || stop "נשארו נתוני בדיקה ($LEFT)."
+  ann notice "staging-result" "✅ tests52: $SUMM — חינם: 🎯 פתוח, צ'אט סגור (הכול בוטל)"; exit 0
+fi
+if [ "$MODE" = "install51" ]; then
+  ann notice "staging-result" "✅ install51: free.can_target=true + קריאת שיחות רק עם can_chat ב-Staging"; exit 0
+fi
 if [ "$MODE" = "tests50" ]; then
   SUMM=$(echo "$OUT" | grep -oE 'עברו [0-9]+ מתוך [0-9]+' | tail -1); N1=$(echo "$SUMM" | awk '{print $2}'); N2=$(echo "$SUMM" | awk '{print $4}')
   [ -n "$N1" ] && [ "$N1" = "$N2" ] || stop "לא כל בדיקות התראת המייל על 🎯 עברו ($SUMM)."
