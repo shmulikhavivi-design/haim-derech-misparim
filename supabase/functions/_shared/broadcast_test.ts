@@ -2,13 +2,13 @@ import { assertEquals } from 'jsr:@std/assert@1';
 import { APP_URL, BREVO_URL, broadcastHtml, brevoBroadcastBody, sendBroadcastQueue, unsubscribeUrl, type BroadcastMail, type Rpc } from './broadcast.ts';
 
 const TOKEN = '3f2b9c8a-1d2e-4f50-8a9b-0c1d2e3f4a5b';
-const mail = (id: number, test = false): BroadcastMail => ({ id, broadcast_id: 9, is_test: test, to_email: `u${id}@example.invalid`,
-  subject: '❤️ מתנה חדשה', body_text: 'שורה 1\n\nבקרו: https://haimderechmisparim.com', unsub_token: TOKEN });
+const mail = (id: number, test = false, kind: 'service' | 'marketing' = 'marketing'): BroadcastMail => ({ id, broadcast_id: 9, is_test: test, kind, to_email: `u${id}@example.invalid`,
+  subject: '❤️ מתנה חדשה', body_text: 'שורה 1\n\nבקרו: https://haimderechmisparim.com', unsub_token: kind === 'marketing' ? TOKEN : null });
 function setup(envs: Record<string, string>, queue: BroadcastMail[], statuses: number[] | 'throw', blocked?: number[]) {
   const calls: { fn: string; a: Record<string, unknown> }[] = []; const sent: { url: string; init: RequestInit }[] = [];
   const rpc: Rpc = async (fn, a) => { calls.push({ fn, a });
     if (fn === 'hdm_broadcast_begin') return { data: !(blocked ?? []).includes(a.p_id as number), error: null };
-    return { data: fn === 'hdm_broadcast_claim_v2' ? queue : null, error: null }; };
+    return { data: fn === 'hdm_broadcast_claim_v3' ? queue : null, error: null }; };
   let i = 0;
   const f = (async (url: string, init: RequestInit) => { sent.push({ url, init }); if (statuses === 'throw') throw new Error('down'); return new Response('{}', { status: statuses[i++] }); }) as unknown as typeof fetch;
   return { env: (k: string) => envs[k] ?? '', rpc, f, calls, sent };
@@ -85,4 +85,22 @@ Deno.test('מייל ניסיון — מסומן בתגית נפרדת', () => {
   const b = brevoBroadcastBody(mail(1, true), 'a@b.c', '', 'https://x/functions/v1/hdm-broadcast-mailer');
   assertEquals(b.tags, ['hdm-broadcast-test', 'hdm-broadcast-9']);
   assertEquals((b.headers as Record<string, string>)['List-Unsubscribe'].includes('mailto:a@b.c'), true);
+});
+Deno.test('הודעת שירות — בלי קישור הסרה ובלי List-Unsubscribe, עם שורת "הודעת שירות"', async () => {
+  const s = setup(OK, [mail(4, false, 'service')], [201]);
+  assertEquals((await sendBroadcastQueue(s.env, s.rpc, s.f)).sent, 1);
+  const b = JSON.parse(String(s.sent[0].init.body));
+  assertEquals(b.headers['List-Unsubscribe'], undefined);
+  assertEquals(b.htmlContent.includes('להסרה מרשימת הדיוור'), false);
+  assertEquals(b.htmlContent.includes('הודעת שירות זו נשלחה אליך'), true);
+  assertEquals(b.htmlContent.includes('כניסה לאפליקציה'), true);
+  assertEquals(b.textContent.includes('unsubscribe'), false);
+  assertEquals(b.tags[0], 'hdm-service');
+});
+Deno.test('הודעה שיווקית בלי אסימון הסרה — לא נשלחת בכלל', async () => {
+  const m = { ...mail(5), unsub_token: null };
+  const s = setup(OK, [m], [201]);
+  const r = await sendBroadcastQueue(s.env, s.rpc, s.f);
+  assertEquals([r.sent, r.skipped, s.sent.length], [0, 1, 0]);
+  assertEquals(s.calls.filter((c) => c.fn === 'hdm_broadcast_begin').length, 0);
 });
