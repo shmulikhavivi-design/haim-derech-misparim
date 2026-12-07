@@ -3465,7 +3465,8 @@
       }
       top.appendChild(h); top.appendChild(time);
       var p = document.createElement('p');
-      p.textContent = r.last ? ((r.last.senderId === viewer ? 'את/ה: ' : '') + r.last.text) : 'עוד לא נשלחו הודעות';
+      p.textContent = r.last ? ((r.last.senderId === viewer ? 'את/ה: ' : '') + r.last.text)
+        : ((typeof hdmPlanId === 'function' && hdmPlanId() === 'free') ? '❤️ התאמה הדדית — הצטרפו למסלול בתשלום כדי לדבר' : 'עוד לא נשלחו הודעות');
       txt.appendChild(top); txt.appendChild(p);
       row.appendChild(av); row.appendChild(txt);
 
@@ -5285,7 +5286,7 @@
         'טלפון: ' + hdmBiz('phone') + ' · אימייל: ' + HDM_CONTACT_EMAIL],
       ['השירותים והמחירים',
         'האפליקציה היא שירות היכרויות דיגיטלי על בסיס נומרולוגיה. ההרשמה והשימוש במסלול החינם ללא תשלום. המסלולים בתשלום הם מנוי חודשי שמתחדש אוטומטית עד לביטולו.',
-        'חינם — ₪0: צפייה בפרופילים ובתמונות והצגת רמת התאמה (ללא הסבר); ללא שליחת 🎯 וללא צ׳אטים.',
+        'חינם — ₪0: צפייה בפרופילים ובתמונות והצגת רמת התאמה (ללא הסבר); שליחה וקבלה של 🎯 ללא הגבלה; ללא צ׳אטים (פתיחת צ׳אט לאחר התאמה הדדית — במסלול בתשלום).',
         'בסיסי — ₪29.90 לחודש: הצגת רמת התאמה (ללא הסבר); שליחת 🎯 ופתיחת צ׳אט לאחר סימון הדדי; עד 5 שיחות חדשות בכל חודש חיוב; הודעות ללא הגבלה בשיחות קיימות כל עוד המנוי פעיל.',
         'פלוס — ₪48.90 לחודש: התאמות ושיחות ללא הגבלה; אפשרות לראות מי סימן אותי ב־🎯; רמת התאמה וניתוח נומרולוגי מקוצר.',
         'VIP (בקרוב — עדיין לא פתוח להצטרפות) — ₪79.90 לחודש: כל הטבות פלוס; ניתוח נומרולוגי מורחב מיד לאחר סימון 🎯; 30% הנחה על שירותי נומרולוגיה אצל נומרולוגית.',
@@ -6083,7 +6084,7 @@
   // =====================================================================
   var HDM_PLAN_INFO = {
     free:  { name: 'חינם',  price: '₪0',     per: '',
-             items: ['צפייה בפרופילים ובתמונות', 'הצגת רמת התאמה: ❤️ גבוהה מאוד, 🩷 טובה או 💔 מאתגרת (ללא הסבר)', 'ללא שליחת 🎯', 'ללא צ׳אטים'] },
+             items: ['צפייה בפרופילים ובתמונות', 'הצגת רמת התאמה: ❤️ גבוהה מאוד, 🩷 טובה או 💔 מאתגרת (ללא הסבר)', 'שליחה וקבלה של 🎯 ללא הגבלה', 'ללא צ׳אטים — לאחר התאמה הדדית מצטרפים למסלול בתשלום כדי לדבר'] },
     basic: { name: 'בסיסי', price: '₪29.90', per: 'לחודש',
              items: ['הצגת רמת התאמה: ❤️ גבוהה מאוד, 🩷 טובה או 💔 מאתגרת (ללא הסבר)', 'שליחת 🎯 ופתיחת צ׳אט רק לאחר סימון הדדי', 'עד 5 שיחות חדשות בכל חודש חיוב', 'הודעות ללא הגבלה בשיחות קיימות כל עוד המנוי פעיל'] },
     plus:  { name: 'פלוס',  price: '₪48.90', per: 'לחודש',
@@ -6093,7 +6094,7 @@
   };
   var HDM_PLAN_ORDER = ['free', 'basic', 'plus', 'vip'];
   var HDM_PLAN_FEATURES = {
-    free:  { target: false, chat: false, chatLimit: 0,    score: 'label', whoLiked: false, analysis: 'none',   vip: false },
+    free:  { target: true,  chat: false, chatLimit: 0,    score: 'label', whoLiked: false, analysis: 'none',   vip: false },
     basic: { target: true,  chat: true,  chatLimit: 5,    score: 'label', whoLiked: false, analysis: 'none',   vip: false },
     plus:  { target: true,  chat: true,  chatLimit: null, score: 'full',  whoLiked: true,  analysis: 'none',   vip: false },
     vip:   { target: true,  chat: true,  chatLimit: null, score: 'full',  whoLiked: true,  analysis: 'own',    vip: true }
@@ -6182,6 +6183,8 @@
     if(code === 'HDM_PLAN_INACTIVE') return 'שליחת הודעות זמינה למנויים פעילים. השיחה שמורה';
     return 'שליחת 🎯 ופתיחת שיחות זמינות מהמסלול הבסיסי ומעלה';
   }
+  // התאמה הדדית במסלול חינם: 🎯 פתוח, הצ׳אט במסלול בתשלום
+  var HDM_MUTUAL_UPGRADE_MSG = '❤️ יש ביניכם התאמה הדדית! רוצים להתחיל לדבר? שדרגו למסלול בתשלום.';
   function hdmUpsell(kind){
     var f = hdmFeatures();
     if(f.legacy){ try{ hdmToast('האפשרות תיפתח עם הפעלת מערכת המנויים'); }catch(e){} return; }
@@ -6228,7 +6231,7 @@
     why.style.display = f.score === 'full' ? '' : 'none';
     var plan = hdmPlanId();
     if(!plan){ box.innerHTML = ''; return; }
-    if(plan === 'free'){ box.innerHTML = '<span class="hdm-lock" onpointerdown="event.stopPropagation()" onclick="hdmOpenPlans()">🔒 🎯 ושיחות — מהמסלול הבסיסי</span>'; return; }
+    if(plan === 'free'){ box.innerHTML = '<span class="hdm-lock" onpointerdown="event.stopPropagation()" onclick="hdmOpenPlans()">🔒 צ׳אט לאחר התאמה הדדית — במסלול בתשלום</span>'; return; }
     if(plan === 'basic'){ box.innerHTML = '<span class="hdm-lock" onpointerdown="event.stopPropagation()" onclick="hdmOpenPlans()">🔒 ניתוח מקוצר — בפלוס · ניתוח מורחב — ב־VIP</span>'; return; }
     if(plan === 'plus'){ box.innerHTML = '<span class="hdm-lock" onpointerdown="event.stopPropagation()" onclick="hdmOpenPlans()">🔒 ניתוח נומרולוגי מורחב — במסלול VIP</span>'; return; }
     box.innerHTML = '';
@@ -6251,7 +6254,7 @@
     var phone = document.querySelector('.phone');
     if(lock){
       lock.style.display = locked ? '' : 'none';
-      lock.innerHTML = locked ? 'השיחה שמורה. שליחת הודעות זמינה למנויים פעילים — <b>לצפייה במסלולים</b>' : '';
+      lock.innerHTML = locked ? (hdmPlanId() === 'free' ? HDM_MUTUAL_UPGRADE_MSG + ' — <b>לצפייה במסלולים</b>' : 'השיחה שמורה. שליחת הודעות זמינה למנויים פעילים — <b>לצפייה במסלולים</b>') : '';
       lock.onclick = locked ? function(){ hdmOpenPlans(); } : null;
     }
     if(phone) phone.classList.toggle('hdm-chat-locked', locked);
@@ -7029,7 +7032,7 @@
         note.className = 'hdm-quota';
         note.innerHTML = plan === 'basic'
           ? 'נותרו <b>' + (e.chatsLeft == null ? '—' : e.chatsLeft) + '</b> מתוך ' + (e.chatsLimit || 5) + ' שיחות חדשות בחודש החיוב הזה' + (e.periodReset ? ' · מתחדש ב־' + hdmFmtDate(e.periodReset) : '')
-          : '🔒 השיחות שלך שמורות. פתיחת שיחות ושליחת הודעות זמינות מהמסלול הבסיסי — <b>לצפייה במסלולים</b>';
+          : '🔒 הצ׳אט זמין במסלולים בתשלום. יש התאמה הדדית? הצטרפו כדי להתחיל לדבר — <b>לצפייה במסלולים</b>';
         note.addEventListener('click', function(){ hdmOpenPlans(); });
         title.insertAdjacentElement('afterend', note);
       }
@@ -7279,7 +7282,14 @@
       if(currentMatchId === targetId) hdmSetTargetMark(true);
       try{ hdmApplyCardPlan(); }catch(e){}
       if(!res.mutual){
-        flashTargetHint(res.extendedAnalysis ? 'העניין נשמר — הניתוח המורחב פתוח עכשיו ✨' : 'העניין נשמר — הצ׳אט ייפתח כשגם הצד השני ילחץ 🎯');
+        flashTargetHint(res.extendedAnalysis ? 'העניין נשמר — הניתוח המורחב פתוח עכשיו ✨'
+          : !hdmFeatures().chat ? 'העניין נשמר 🎯 — אם גם הצד השני יסמן אתכם, תהיה התאמה הדדית'
+          : 'העניין נשמר — הצ׳אט ייפתח כשגם הצד השני ילחץ 🎯');
+        return;
+      }
+      if(!hdmFeatures().chat || res.chat === 'hdm_plan_required'){   // מסלול חינם: 🎯 הדדי לא פותח צ׳אט
+        flashTargetHint('❤️ יש ביניכם התאמה הדדית!');
+        var tid = targetId; setTimeout(function(){ if(myId === me && currentMatchId === tid) hdmOpenPlans(HDM_MUTUAL_UPGRADE_MSG); }, 900);
         return;
       }
       if(res.chat === 'my_limit'){ hdmRefreshPlan(true); flashTargetHint(hdmPlanErrText({ message: 'HDM_CHAT_LIMIT' })); return; }
