@@ -5800,6 +5800,13 @@
     body.innerHTML = h;
     up.textContent = 'עודכן ' + new Date().toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) + ' · מתעדכן כל דקה';
   };
+  function hdmAdmActivity(x){
+    if(!x.lastActive) return 'אין נתון פעילות';
+    var t = Date.parse(x.lastActive);
+    if(!Number.isFinite(t)) return 'אין נתון פעילות';
+    var days = Math.max(0, Math.floor((Date.now()-t)/86400000));
+    return days >= 30 ? 'לא פעיל 30+ ימים' : days >= 14 ? 'לא פעיל 14–29 ימים' : days >= 7 ? 'לא פעיל 7–13 ימים' : 'פעיל בשבוע האחרון';
+  }
   window.hdmAdminUsersSoon = function(){ clearTimeout(hdmAdm.qTimer); hdmAdm.qTimer = setTimeout(function(){ hdmAdminUsers(true); }, 400); };
   window.hdmAdminUsers = async function(reset){
     if(reset){ hdmAdm.offset = 0; hdmAdm.rows = []; }
@@ -5818,7 +5825,7 @@
         + '</b><span>' + hdmEsc(HDM_ADM_PLAN[x.plan] || x.plan || '') + (x.subStatus === 'canceled' ? '<span class="adm-tag">בוטל</span>' : '') + '</span></div>'
         + '<div class="adm-u2">' + hdmEsc(HDM_ADM_G[x.gender] || '—') + ' · ' + (x.age == null ? 'גיל —' : 'גיל ' + x.age) + ' · ' + hdmEsc(x.city || '—')
         + (x.occupation ? ' · ' + hdmEsc(x.occupation) : '') + (x.photo ? '' : ' · בלי תמונה') + '</div>'
-        + '<div class="adm-u2">נרשם/ה ' + hdmAdmDate(x.joined) + ' · פעיל/ה לאחרונה ' + hdmAdmDate(x.lastActive) + (x.email ? ' · <span dir="ltr">' + hdmEsc(x.email) + '</span>' : '') + '</div></div>';
+        + '<div class="adm-u2">נרשם/ה ' + hdmAdmDate(x.joined) + ' · פעיל/ה לאחרונה ' + hdmAdmDate(x.lastActive) + ' · ' + hdmEsc(hdmAdmActivity(x)) + (x.email ? ' · <span dir="ltr">' + hdmEsc(x.email) + '</span>' : '') + '</div></div>';
     }).join('') || '<div class="adm-meta">אין משתמשים שמתאימים לסינון.</div>';
     more.hidden = hdmAdm.rows.length >= (r.total || 0);
   };
