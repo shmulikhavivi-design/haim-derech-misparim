@@ -1280,16 +1280,21 @@
       <div class="adm-meta" id="bc-limits"></div>
       <div class="adm-sec" id="bc-edit-title">מייל חדש</div>
       <div class="bc-form">
+        <label for="bc-kind">סוג ההודעה</label>
+        <select id="bc-kind" onchange="hdmBcDirty(); hdmBcKindUI(); hdmBcCount()">
+          <option value="service">הודעת שירות (לא פרסומית)</option>
+          <option value="marketing">הודעה שיווקית (רק למי שאישר דיוור)</option></select>
+        <div class="bc-note" id="bc-kind-note"></div>
         <label for="bc-subject">כותרת</label>
         <input type="text" id="bc-subject" maxlength="150" placeholder="כותרת המייל" oninput="hdmBcDirty()">
         <label for="bc-body">תוכן</label>
         <textarea id="bc-body" rows="10" maxlength="5000" placeholder="תוכן המייל. שורה ריקה = פסקה חדשה." oninput="hdmBcDirty()"></textarea>
         <label for="bc-aud">נמענים</label>
         <select id="bc-aud" onchange="hdmBcDirty(); hdmBcCount()">
-          <option value="all">כל המשתמשים שאישרו דיוור</option><option value="free">מסלול Free</option><option value="basic">מסלול Basic</option>
+          <option value="all">כל המשתמשים</option><option value="free">מסלול Free</option><option value="basic">מסלול Basic</option>
           <option value="plus">מסלול Plus</option><option value="vip">מסלול VIP</option></select>
         <div class="bc-count" id="bc-count">סופרים נמענים…</div>
-        <div class="bc-note">כפתור "כניסה לאפליקציה" וקישור הסרה מרשימת הדיוור מתווספים אוטומטית לכל מייל.</div>
+        <div class="bc-note" id="bc-auto-note"></div>
         <div class="bc-btns">
           <button type="button" class="adm-more" onclick="hdmBcSave(true)">💾 שמירת טיוטה</button>
           <button type="button" class="adm-more" onclick="hdmBcPreview()">👁 תצוגה מקדימה</button>
@@ -7510,7 +7515,18 @@
   // =====================================================================
   (function(){
     var APP = 'https://haimderechmisparim.com';
-    var AUD = { all: 'כל המשתמשים שאישרו דיוור', free: 'מסלול Free', basic: 'מסלול Basic', plus: 'מסלול Plus', vip: 'מסלול VIP' };
+    var AUD = { all: 'כל המשתמשים', free: 'מסלול Free', basic: 'מסלול Basic', plus: 'מסלול Plus', vip: 'מסלול VIP' };
+    var KIND = { service: 'הודעת שירות', marketing: 'הודעה שיווקית' };
+    function kindNow(){ return ($('bc-kind') || {}).value === 'marketing' ? 'marketing' : 'service'; }
+    window.hdmBcKindUI = function(){
+      var k = kindNow();
+      $('bc-kind-note').textContent = k === 'service'
+        ? 'נשלחת לכל משתמש רשום עם מייל מאומת, גם בלי אישור דיוור. רק לעדכונים שירותיים — בלי מבצעים, הנחות או עידוד לרכישה.'
+        : 'נשלחת רק למי שאישר בהגדרות לקבל עדכונים ומבצעים במייל. כל מייל כולל קישור הסרה.';
+      $('bc-auto-note').textContent = k === 'service'
+        ? 'כפתור "כניסה לאפליקציה" ושורת "הודעת שירות" מתווספים אוטומטית לכל מייל.'
+        : 'כפתור "כניסה לאפליקציה" וקישור הסרה מרשימת הדיוור מתווספים אוטומטית לכל מייל.';
+    };
     var ST = { draft: 'טיוטה', sending: 'בשליחה', sent: 'נשלח', partial: 'נשלח חלקית', canceled: 'בוטל' };
     var bc = { id: null, dirty: false, count: null, countAud: null, list: [], busy: false };
     function esc(x){ return String(x == null ? '' : x).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -7521,7 +7537,8 @@
     function fmt(t){ if(!t) return '—'; try{ return new Date(t).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', year: '2-digit', hour: '2-digit', minute: '2-digit' }); }catch(e){ return '—'; } }
 
     // אותו עיצוב כמו במייל עצמו (broadcastHtml ב-supabase/functions/_shared/broadcast.ts)
-    function hdmBcHtml(subject, text, unsubUrl){
+    function hdmBcHtml(subject, text, unsubUrl, kind){
+      kind = kind || 'marketing';
       var paras = String(text == null ? '' : text).replace(/\r/g, '').trim().split(/\n{2,}/).map(function(p){ return p.trim(); }).filter(Boolean);
       var body = paras.map(function(p){
         var h = esc(p).replace(/\n/g, '<br>');
@@ -7541,8 +7558,10 @@
         + '<a href="' + APP + '" style="display:inline-block;background:#994F69;color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:17px;font-weight:bold;'
         + 'text-decoration:none;padding:14px 34px;border-radius:28px;border:1px solid #E2B769">כניסה לאפליקציה</a></td></tr>'
         + '<tr><td dir="rtl" style="padding:14px 22px 22px 22px;text-align:right;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.7;color:#A99F92;border-top:1px solid #3a3352">'
-        + 'קיבלת את המייל הזה כי אישרת לקבל עדכונים במייל מ„חיים דרך מספרים”. '
-        + '<a href="' + esc(unsubUrl) + '" style="color:#F2D59A;text-decoration:underline">להסרה מרשימת הדיוור</a>'
+        + (kind === 'service'
+          ? 'הודעת שירות זו נשלחה אליך כמשתמש/ת רשום/ה באפליקציה „חיים דרך מספרים”.'
+          : 'קיבלת את המייל הזה כי אישרת לקבל עדכונים במייל מ„חיים דרך מספרים”. '
+            + '<a href="' + esc(unsubUrl) + '" style="color:#F2D59A;text-decoration:underline">להסרה מרשימת הדיוור</a>')
         + ' · life.through.numbers333@gmail.com</td></tr>'
         + '</table></td></tr></table></body></html>';
     }
@@ -7568,31 +7587,33 @@
     window.hdmBcClose = function(){ hdmCloseLayer('bc-screen'); };
     window.hdmBcDirty = function(){ bc.dirty = true; $('bc-confirm').hidden = true; };
     window.hdmBcNew = function(){
-      bc.id = null; bc.dirty = false; $('bc-subject').value = ''; $('bc-body').value = ''; $('bc-aud').value = 'all';
+      bc.id = null; bc.dirty = false; $('bc-subject').value = ''; $('bc-body').value = ''; $('bc-aud').value = 'all'; $('bc-kind').value = 'service'; hdmBcKindUI();
       $('bc-edit-title').textContent = 'מייל חדש'; $('bc-confirm').hidden = true; $('bc-preview').hidden = true; status(''); hdmBcCount();
     };
     window.hdmBcEdit = function(id){
       var d = bc.list.filter(function(x){ return x.id === id; })[0]; if(!d) return;
       bc.id = d.id; bc.dirty = false; $('bc-subject').value = d.subject || ''; $('bc-body').value = d.body || ''; $('bc-aud').value = d.audience || 'all';
+      $('bc-kind').value = d.kind === 'marketing' ? 'marketing' : 'service'; hdmBcKindUI();
       $('bc-edit-title').textContent = 'טיוטה #' + d.id; $('bc-confirm').hidden = true; $('bc-preview').hidden = true; status(''); hdmBcCount();
       try{ $('bc-edit-title').scrollIntoView({ behavior: 'smooth', block: 'start' }); }catch(e){}
     };
     window.hdmBcCount = async function(){
-      var aud = $('bc-aud').value, el = $('bc-count');
+      var aud = $('bc-aud').value, kind = kindNow(), el = $('bc-count');
       el.textContent = 'סופרים נמענים…';
       try{
-        var r = await rpc('hdm_admin_broadcast_count', { p_audience: aud });
-        if($('bc-aud').value !== aud) return;
-        bc.count = r.count; bc.countAud = aud;
-        el.innerHTML = '👥 <b>' + r.count + '</b> נמענים (' + esc(AUD[aud]) + ')' + (r.count === 0 ? ' — עדיין אין משתמשים שאישרו קבלת דיוור' : '');
-        $('bc-limits').textContent = (r.paused ? '⛔ עצירת חירום פעילה — שום מייל לא יוצא. ' : '') + 'אישרו דיוור: ' + (r.optedInTotal || 0)
+        var r = await rpc('hdm_admin_broadcast_count', { p_audience: aud, p_kind: kind });
+        if($('bc-aud').value !== aud || kindNow() !== kind) return;
+        bc.count = r.count; bc.countAud = aud; bc.countKind = kind;
+        el.innerHTML = '👥 <b>' + r.count + '</b> נמענים · ' + esc(KIND[kind]) + ' · ' + esc(AUD[aud])
+          + (r.count === 0 ? (kind === 'marketing' ? ' — עדיין אין משתמשים שאישרו קבלת דיוור' : ' — אין משתמשים מתאימים') : '');
+        $('bc-limits').textContent = (r.paused ? '⛔ עצירת חירום פעילה — שום מייל לא יוצא. ' : '') + 'רשומים עם מייל מאומת: ' + (r.serviceTotal || 0) + ' · אישרו דיוור שיווקי: ' + (r.optedInTotal || 0)
           + ' · מגבלת שליחה: ' + r.dailyLimit + ' מיילים ב-24 שעות (נשלחו ' + (r.sentLast24h || 0) + '). המיילים יוצאים רק כשהמסך הזה פתוח.';
       }catch(e){ el.textContent = errText(e); }
     };
     async function save(){
       var s = $('bc-subject').value.trim(), b = $('bc-body').value.trim();
       if(!s || !b){ status('חסרים כותרת או תוכן.', true); return null; }
-      var r = await rpc('hdm_admin_broadcast_save', { p_id: bc.id, p_subject: s, p_body: b, p_audience: $('bc-aud').value });
+      var r = await rpc('hdm_admin_broadcast_save', { p_id: bc.id, p_subject: s, p_body: b, p_audience: $('bc-aud').value, p_kind: kindNow() });
       bc.id = r.id; bc.dirty = false; $('bc-edit-title').textContent = 'טיוטה #' + r.id;
       return r.id;
     }
@@ -7602,7 +7623,7 @@
     };
     window.hdmBcPreview = function(){
       var f = $('bc-frame'), box = $('bc-preview');
-      f.srcdoc = hdmBcHtml($('bc-subject').value, $('bc-body').value, APP + '/?unsubscribe=…');
+      f.srcdoc = hdmBcHtml($('bc-subject').value, $('bc-body').value, APP + '/?unsubscribe=…', kindNow());
       box.hidden = false;
       try{ box.scrollIntoView({ behavior: 'smooth', block: 'start' }); }catch(e){}
     };
@@ -7621,8 +7642,11 @@
       await hdmBcCount(); await hdmBcLoadList();
       var n = bc.count, box = $('bc-confirm');
       if(!n){ status('אין נמענים שאישרו קבלת דיוור בקהל הזה. אי אפשר לשלוח.', true); return; }
-      box.innerHTML = '<b>אישור סופי לפני שליחה</b><br>הכותרת: „' + esc($('bc-subject').value.trim()) + '”<br>'
+      var kind = kindNow();
+      box.innerHTML = '<b>אישור סופי לפני שליחה</b><br>סוג: <b>' + esc(KIND[kind]) + '</b><br>הכותרת: „' + esc($('bc-subject').value.trim()) + '”<br>'
         + 'נמענים: <b>' + n + '</b> (' + esc(AUD[$('bc-aud').value]) + ')<br>אחרי השליחה אי אפשר לערוך או לבטל מיילים שכבר נשלחו.'
+        + (kind === 'service' ? '<label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px"><input type="checkbox" id="bc-service-ack" style="width:20px;height:20px;flex-shrink:0;margin:2px 0 0">'
+            + '<span>אני מאשר/ת שזו הודעת שירות שאינה כוללת תוכן פרסומי (מבצעים, הנחות או עידוד לרכישת מנוי).</span></label>' : '')
         + '<br>לאישור כתבו את מספר הנמענים (' + n + '):<input type="text" inputmode="numeric" id="bc-confirm-n" autocomplete="off">'
         + '<div class="bc-btns"><button type="button" class="adm-more bc-send" onclick="hdmBcSend()">✅ אישור ושליחה</button>'
         + '<button type="button" class="adm-more" onclick="document.getElementById(\'bc-confirm\').hidden = true">ביטול</button></div>';
@@ -7633,10 +7657,12 @@
       if(bc.busy) return;
       var typed = parseInt((($('bc-confirm-n') || {}).value || '').trim(), 10);
       if(typed !== bc.count){ status('המספר שהוקלד לא תואם למספר הנמענים.', true); return; }
+      var ack = !!(($('bc-service-ack') || {}).checked);
+      if(bc.countKind === 'service' && !ack){ status('יש לסמן את האישור שזו הודעת שירות ללא תוכן פרסומי.', true); return; }
       if(bc.dirty){ status('השתנה משהו בטיוטה — לחצו שוב "שליחה…" כדי לאשר מחדש.', true); return; }
       bc.busy = true;
       try{
-        var r = await rpc('hdm_admin_broadcast_send', { p_id: bc.id, p_expected_count: typed });
+        var r = await rpc('hdm_admin_broadcast_send', { p_id: bc.id, p_expected_count: typed, p_service_ack: ack });
         $('bc-confirm').hidden = true;
         status('📤 השליחה התחילה ל-' + r.recipients + ' נמענים. ההתקדמות מופיעה בהיסטוריה.');
         bc.id = null; $('bc-subject').value = ''; $('bc-body').value = ''; $('bc-edit-title').textContent = 'מייל חדש';
@@ -7663,7 +7689,7 @@
         var counts = x.status === 'draft' ? '' : ' · נמענים ' + x.recipients + ' · נשלחו ' + x.sent + (x.pending ? ' · ממתינים ' + x.pending : '')
           + (x.failed ? ' · נכשלו ' + x.failed : '') + (x.skipped ? ' · לא נשלחו (הסרה/ביטול) ' + x.skipped : '');
         var test = x.lastTestAt ? ' · ניסיון: ' + (x.lastTestStatus === 'sent' ? 'נשלח ✔' : x.lastTestStatus === 'pending' ? 'בדרך' : x.lastTestStatus === 'failed' ? 'נכשל' : '—') : '';
-        return '<div class="bc-item"><b>' + esc(x.subject) + '</b><div class="bc-sub">' + esc(ST[x.status] || x.status) + ' · ' + when + ' · ' + esc(AUD[x.audience] || x.audience)
+        return '<div class="bc-item"><b>' + esc(x.subject) + '</b><div class="bc-sub">' + esc(KIND[x.kind] || 'הודעה שיווקית') + ' · ' + esc(ST[x.status] || x.status) + ' · ' + when + ' · ' + esc(AUD[x.audience] || x.audience)
           + counts + test + '</div>'
           + (x.status === 'draft' ? '<button type="button" onclick="hdmBcEdit(' + x.id + ')">עריכה / שליחה</button>' : '')
           + (x.status === 'sending' || x.status === 'draft' ? '<button type="button" onclick="hdmBcCancel(' + x.id + ')">ביטול</button>' : '')
