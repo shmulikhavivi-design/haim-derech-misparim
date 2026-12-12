@@ -5804,6 +5804,17 @@
     h += '<div class="adm-sec">גיל ומין</div><table class="adm-table"><tr><th>גיל</th><th>נשים</th><th>גברים</th><th>אחר</th><th>סה״כ</th></tr>';
     (d.ages || []).forEach(function(a){ h += '<tr><td>' + hdmEsc(a.key) + '</td><td>' + a.female + '</td><td>' + a.male + '</td><td>' + a.other + '</td><td><b>' + a.total + '</b></td></tr>'; });
     h += '</table>' + (d.ageUnknown ? '<div class="adm-meta">בלי תאריך לידה: ' + d.ageUnknown + '</div>' : '');
+    try {
+      var retention = await window.__hdmRpc('hdm_admin_retention_metrics');
+      var mail = retention.mail || {};
+      h += '<div class="adm-sec">עזיבת משתמשים — מעקב חדש</div><div class="adm-grid">'
+        + hdmAdmCard(retention.departures, 'חשבונות שהוסרו מאז התקנת המעקב')
+        + hdmAdmCard(retention.departures30d, 'חשבונות שהוסרו ב־30 יום')
+        + '</div><div class="adm-meta">מעקב מצטבר ללא שמירת שמות או אימיילים של חשבונות שנמחקו. אין נתונים רטרואקטיביים.</div>'
+        + '<div class="adm-sec">דוח דיוור מצטבר (ללא בדיקות)</div><div class="adm-grid">'
+        + hdmAdmCard(mail.sent || 0, 'סומן כנשלח') + hdmAdmCard(mail.failed || 0, 'נכשל')
+        + '</div><div class="adm-meta">' + hdmEsc(Object.keys(mail).map(function(k){return k + ': ' + mail[k];}).join(' · ')) + ' · נשלח אינו אישור קבלה בתיבת הדואר.</div>';
+    } catch(e) { h += '<div class="adm-meta">נתוני עזיבה ודיוור אינם זמינים כרגע.</div>'; }
     body.innerHTML = h;
     up.textContent = 'עודכן ' + new Date().toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) + ' · מתעדכן כל דקה';
   };
