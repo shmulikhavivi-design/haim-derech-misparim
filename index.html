@@ -1258,8 +1258,8 @@
       <div class="adm-head"><h2>📊 לוח ניהול למנהלים</h2><button type="button" class="adm-close" onclick="hdmCloseAdmin()">סגירה</button></div>
       <button type="button" class="adm-more bc-open" id="adm-bc-open" onclick="hdmBcOpen()">📧 שליחת מייל למשתמשים</button>
       <div class="adm-meta"><span id="adm-updated">טוען…</span>
-        <label><input type="checkbox" id="adm-tests" onchange="hdmAdminLoad(true)"> כולל משתמשי בדיקה</label>
-        <button type="button" class="adm-close" onclick="hdmAdminLoad(true)">רענון</button></div>
+        <label><input type="checkbox" id="adm-tests" onchange="hdmAdminLoad(true); hdmAdminUsers(true)"> כולל משתמשי בדיקה</label>
+        <button type="button" class="adm-close" onclick="hdmAdminLoad(true); hdmAdminUsers(true)">רענון</button></div>
       <div id="adm-body"></div>
       <div class="adm-sec">משתמשים</div>
       <div class="adm-filters">
@@ -5774,10 +5774,10 @@
     var u = d.users || {}, pl = d.plans || {}, bp = pl.byPlan || {}, rv = d.revenue || {};
     var h = '';
     h += '<div class="adm-sec">משתמשים ' + (tests ? '(כולל בדיקה)' : '(אמיתיים בלבד)') + '</div><div class="adm-grid">'
-      + hdmAdmCard(u.total, 'נרשמים') + hdmAdmCard(u.real, 'אמיתיים') + hdmAdmCard(u.test, 'משתמשי בדיקה')
+      + hdmAdmCard((u.total || 0) + (u.withoutProfile || 0) + (u.unconfirmed || 0), 'פרופילים והרשמות ללא פרופיל') + hdmAdmCard(u.real, 'פרופילים אמיתיים') + hdmAdmCard(u.test, 'משתמשי בדיקה')
       + hdmAdmCard(u.female, 'נשים') + hdmAdmCard(u.male, 'גברים') + hdmAdmCard((u.other || 0) + (u.genderUnknown || 0), 'אחר / לא צוין')
       + hdmAdmCard(u.newToday, 'נרשמו היום') + hdmAdmCard(u.newWeek, 'השבוע') + hdmAdmCard(u.newMonth, 'החודש')
-      + hdmAdmCard(d.onlineNow, 'מחוברים עכשיו') + hdmAdmCard(u.active24h, 'פעילים 24 שעות') + hdmAdmCard((u.withoutProfile || 0) + (u.unconfirmed || 0), 'נרשמו בלי פרופיל')
+      + hdmAdmCard(d.onlineNow, 'חיבור ב־60 דקות האחרונות') + hdmAdmCard(u.active24h, 'פעילים 24 שעות') + hdmAdmCard((u.withoutProfile || 0) + (u.unconfirmed || 0), 'נרשמו בלי פרופיל')
       + '</div>';
     h += '<div class="adm-sec">מסלולים ומנויים</div><div class="adm-grid">'
       + hdmAdmCard(bp.free || 0, 'חינם') + hdmAdmCard(bp.basic || 0, 'בסיסי') + hdmAdmCard(bp.plus || 0, 'פלוס')
@@ -5788,6 +5788,13 @@
       + hdmAdmCard(hdmAdmIls(rv.todayAgorot), 'היום') + hdmAdmCard(hdmAdmIls(rv.weekAgorot), 'השבוע') + hdmAdmCard(hdmAdmIls(rv.monthAgorot), 'החודש')
       + hdmAdmCard(hdmAdmIls(rv.totalAgorot), 'סה״כ') + hdmAdmCard(rv.count || 0, 'תשלומים שאושרו') + hdmAdmCard(rv.needsReview || 0, 'לבדיקה ידנית')
       + '</div>';
+    var ac = d.activity || {};
+    h += '<div class="adm-sec">פעילות ושימור משתמשים</div><div class="adm-grid">'
+      + hdmAdmCard(u.active30d, 'פעילים ב־30 יום') + hdmAdmCard(Math.max(0, (u.total || 0) - (u.active30d || 0)), 'ללא פעילות מתועדת ב־30 יום')
+      + hdmAdmCard(u.withoutProfile, 'אימייל מאומת ללא פרופיל') + hdmAdmCard(u.unconfirmed, 'אימייל לא מאומת')
+      + hdmAdmCard(ac.targets30d, 'לייקים שעודכנו ב־30 יום (כולל בדיקה)') + hdmAdmCard(ac.chats30d, 'צ׳אטים שנפתחו ב־30 יום (כולל בדיקה)')
+      + hdmAdmCard(ac.reports30d, 'דיווחים שעודכנו ב־30 יום (כולל בדיקה)') + hdmAdmCard(pl.expired, 'מנויים שפגו') + hdmAdmCard(pl.manualOrTest, 'מנויים ידניים / בדיקה')
+      + '</div><div class="adm-meta">חוסר פעילות אינו מחיקת חשבון. אין כאן היסטוריית חשבונות שנמחקו.</div>';
     var pm = d.payments || {}, rn = pm.renewals || {};
     h += '<div class="adm-sec">סטטוס תשלומים וחידושים</div><div class="adm-grid">'
       + hdmAdmCard(pm.approved || 0, 'תשלומים שאושרו') + hdmAdmCard(pm.failed || 0, 'תשלומים שנדחו') + hdmAdmCard(pm.needsReview || 0, 'לבדיקה ידנית')
