@@ -56,7 +56,15 @@ check "אנונימי לא יכול לשלוח / לספור" "false|false|true" 
 check "האפליקציה לא יכולה לתפוס נמענים לשליחה" "false" "$(q "select has_function_privilege('authenticated','public.hdm_broadcast_claim_v2(int)','execute')::text")"
 OUT=$("${P[@]}" -d prod -f "$F26" 2>&1) || true
 check "הרצה חוזרת נעצרת" "1" "$(echo "$OUT" | grep -c 'כבר מותקנת')"
-for t in 54_staging_broadcast_tests 52_staging_free_target_tests; do
+F27="$ROOT/supabase/production/27_production_broadcast_kinds.sql"
+q "insert into public.hdm_broadcast_recipients (broadcast_id, user_id) select 1, gen_random_uuid() where false" >/dev/null
+if "${P[@]}" -d prod -f "$F27" >"$WORK/27.out" 2>&1; then ok "27 (שירות/שיווקי) עבר"; else bad "27 עבר" "$(grep -E 'ERROR|עצירה' "$WORK/27.out" | head -2)"; fi
+check "27: הטיוטה הפכה להודעת שירות בלי עידוד למנוי" "service|draft|0" "$(q "select kind||'|'||status||'|'||(case when body_text like '%מנוי%' or body_text like '%הצטרפו%' then 1 else 0 end) from public.hdm_broadcasts where id = 1")"
+check "27: מנויים ללא שינוי" "$SUBS" "$(q "select md5(string_agg(to_jsonb(s)::text, ',' order by profile_id)) from public.hdm_subscriptions s")"
+check "27: הגרסה הקודמת של השולח לא יכולה לפעול" "t" "$(q "select (to_regprocedure('public.hdm_broadcast_claim_v2(int)') is null)::text" | cut -c1)"
+OUT=$("${P[@]}" -d prod -f "$F27" 2>&1) || true
+check "27: הרצה חוזרת נעצרת" "1" "$(echo "$OUT" | grep -c 'כבר הותקן')"
+for t in 54_staging_broadcast_tests 56_staging_broadcast_kinds_tests 52_staging_free_target_tests; do
   T=$("${P[@]}" -d prod -At -c "set hdm.local_test = on" -f "$ROOT/supabase/staging_secure/$t.sql" 2>&1) || true
   echo "$T" | grep '❌' || true
   SUM=$(echo "$T" | grep -o 'עברו [0-9]* מתוך [0-9]*' | tail -1); N=$(echo "$SUM" | awk '{print $2}'); M=$(echo "$SUM" | awk '{print $4}')
