@@ -18,6 +18,7 @@ def sub(old, new, text, count=1):
     return text.replace(old, new)
 
 out = src
+out = sub("<head>\n", '<head>\n<meta name="google-adsense-account" content="ca-pub-5427442055891431">\n', out)
 # פרטי העסק (דרישת ספק הסליקה) חייבים להיות מלאים לפני פרסום. --draft בונה לבדיקה בלבד.
 import sys
 _biz = re.search(r"var HDM_BUSINESS = \{(.*?)\};", src, re.S)
