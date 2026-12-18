@@ -1,0 +1,12 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {mayShowAd} from "./eligibility.mjs";
+const now = 100000;
+const e = {installed:true, forId:"synthetic", profileId:"synthetic", plan:"free", at:now};
+const good = {enabled:true, approved:true, consent:true, authenticated:true, accountId:"synthetic", entitlement:e, surface:"editorial", now};
+test("only verified free account on editorial surface with all gates",()=>assert.equal(mayShowAd(good),true));
+for(const plan of ["basic","plus","vip","unknown",null]) test("no ads for "+plan,()=>assert.equal(mayShowAd({...good,entitlement:{...e,plan}}),false));
+for(const flag of ["enabled","approved","consent","authenticated"]) test("requires "+flag,()=>assert.equal(mayShowAd({...good,[flag]:false}),false));
+for(const surface of ["chat","profile","billing","login","match","admin",""]) test("no ads on "+surface,()=>assert.equal(mayShowAd({...good,surface}),false));
+for(const [label,override] of [["missing",null],["error",{...e,error:true}],["legacy",{...e,installed:false}],["other account",{...e,forId:"other"}],["mismatch",{...e,profileId:"other"}],["stale",{...e,at:now-30000}],["future",{...e,at:now+1}],["invalid timestamp",{...e,at:NaN}]]) test(label,()=>assert.equal(mayShowAd({...good,entitlement:override}),false));
+test("default off",()=>assert.equal(mayShowAd(),false));
