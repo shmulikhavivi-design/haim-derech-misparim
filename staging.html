@@ -870,6 +870,7 @@
     <div class="hint" id="match-hint">לחצו על המטרה אם יש עניין</div>
     <div class="my-chats-link" id="my-chats-link">💬 השיחות שלי<span class="unread-badge" id="my-chats-badge" style="display:none"></span></div>
     <div class="my-chats-link" id="my-profile-link">👤 הפרופיל שלי</div>
+    <button type="button" class="my-chats-link" onclick="hdmAdsEditorialOpen()" style="width:100%;font:inherit">נומרולוגיה וזוגיות — ניסוי</button>
     <div class="hdm-sub-links"><span id="hdm-liked-link" onclick="hdmOpenLikedMe()">🎯 מי סימן אותי</span><span aria-hidden="true">·</span><span id="hdm-plans-link" onclick="hdmOpenPlans()">💎 הצטרפות למנוי</span></div>
   </div>
 
@@ -1254,6 +1255,7 @@
     <div class="adm-wrap">
       <div class="adm-head"><h2>📊 לוח ניהול למנהלים</h2><button type="button" class="adm-close" onclick="hdmCloseAdmin()">סגירה</button></div>
       <button type="button" class="adm-more bc-open" id="adm-bc-open" onclick="hdmBcOpen()">📧 שליחת מייל למשתמשים</button>
+      <section style="padding:12px;border:1px solid #B8737C;border-radius:12px;margin:12px 0"><h3>פרסומות — סביבת ניסוי</h3><label><input type="checkbox" id="ads-admin-switch" disabled onchange="hdmAdsAdminToggle(this)"> הפעלת הדמיה למשתמשים חינמיים</label><p id="ads-admin-status" role="status">פרסום אמיתי כבוי</p></section>
       <div class="adm-meta"><span id="adm-updated">טוען…</span>
         <label><input type="checkbox" id="adm-tests" onchange="hdmAdminLoad(true)"> כולל משתמשי בדיקה</label>
         <button type="button" class="adm-close" onclick="hdmAdminLoad(true)">רענון</button></div>
@@ -1334,6 +1336,17 @@
     </div>
   </div>
 
+  <div class="signup about hdm-layer" id="ads-editorial-screen" aria-hidden="true"><div class="signup-inner">
+    <button type="button" class="signup-back" onclick="hdmAdsEditorialClose()">חזרה</button>
+    <h2 class="about-title">נומרולוגיה וזוגיות</h2><div class="about-text">
+    <p><strong>היכרות בקצב שלך</strong></p><p>נומרולוגיה מציעה דרך להתבוננות אישית, לא קביעה מדעית של התאמה. אפשר להשתמש בתובנות כנקודת פתיחה לשיחה, לצד היכרות עם האדם עצמו, ערכיו וגבולותיו.</p>
+    <p><strong>איך להתחיל שיחה ראשונה?</strong></p><p>שאלו שאלות פתוחות, הקשיבו לתשובות ובחרו נושא ששני הצדדים נהנים ממנו. קשר משמעותי נבנה מתוך כבוד הדדי, בחירה חופשית ותקשורת.</p>
+    <p><strong>לקראת דייט ראשון</strong></p><p>בחרו מקום ציבורי ונוח, עדכנו אדם קרוב וקבעו מראש מה נוח לכם. אין חובה להמשיך בהיכרות שאינה מתאימה לכם.</p>
+    <p style="font-size:13px">טיוטת תוכן לניסוי, לפני ביקורת מערכתית.</p>
+    <div id="ads-preview-slot" hidden style="background:#F8E9E9;color:#3B2429;border:1px dashed #B8737C;border-radius:12px;text-align:center;padding:20px;margin:16px 0"><small>פרסומת — הדמיה בלבד</small><p>מיקום עתידי למודעה באזור תוכן</p></div>
+    <label style="display:block;padding:12px;border:1px solid #B8737C;border-radius:12px"><input type="checkbox" id="ads-consent-choice" disabled onchange="hdmAdsConsentSave(this)"> אני מסכים/ה להדמיית פרסומות בסביבת הניסוי. אפשר לבטל בכל עת.</label>
+    <p id="ads-editorial-status" role="status">טוענים מצב ניסוי…</p>
+    </div></div></div>
   <!-- מנויים: המסלולים, ניתוח מורחב, מי סימן אותי -->
   <div class="signup about hdm-layer" id="hdm-plans-screen" aria-hidden="true">
     <div class="signup-inner">
@@ -7742,6 +7755,55 @@
       if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function(){ run(0); }); else run(0);
     })();
   })();
+</script>
+<script>
+(function(){
+  'use strict';
+  // Preview ONLY. There is deliberately no AdSense SDK or real ad request here.
+  var generation = 0, blockedConsent = false;
+  var $ = function(id){ return document.getElementById(id); };
+  function allowed(x){ return !!(x && x.enabled === true && x.consent === true && x.plan === 'free' && x.sameAccount === true && x.editorial === true); }
+  function hide(){ $('ads-preview-slot').hidden = true; }
+  async function rpc(name,args){ var r=await window.__sb.rpc(name,args||{}); if(r.error) throw r.error; return r.data; }
+  async function refresh(){
+    hide(); var ticket=++generation, profile=myId;
+    if(!profile || !hdmLayerOpen('ads-editorial-screen') || document.hidden) return;
+    try{
+      var results=await Promise.all([rpc('hdm_my_entitlements'),rpc('hdm_ads_preview_status')]);
+      if(ticket!==generation || myId!==profile || !hdmLayerOpen('ads-editorial-screen') || document.hidden) return;
+      var ent=results[0], st=results[1];
+      $('ads-consent-choice').checked=!!(st && st.consent===true);
+      $('ads-consent-choice').disabled=false;
+      $('ads-editorial-status').textContent='הדמיה בלבד, ללא שירותי פרסום חיצוניים.';
+      $('ads-preview-slot').hidden=!allowed({enabled:st&&st.enabled,consent:!blockedConsent&&st&&st.consent,plan:ent&&ent.plan,sameAccount:!!ent&&ent.profileId===profile,editorial:true});
+    }catch(e){ if(ticket===generation){ $('ads-consent-choice').disabled=true; $('ads-editorial-status').textContent='מצב הניסוי אינו זמין כרגע. לא יוצגו פרסומות.'; hide(); } }
+  }
+  window.hdmAdsEditorialOpen=function(){ hide(); $('ads-consent-choice').disabled=true; hdmOpenLayer('ads-editorial-screen'); refresh(); };
+  window.hdmAdsEditorialClose=function(){ ++generation; hide(); hdmCloseLayer('ads-editorial-screen'); };
+  window.hdmAdsConsentSave=async function(el){
+    ++generation; hide(); var profile=myId, wanted=el.checked; blockedConsent=true; el.disabled=true;
+    try{ await rpc('hdm_ads_preview_consent',{p_allowed:wanted}); blockedConsent=false; }
+    catch(e){ if(myId===profile) $('ads-editorial-status').textContent='לא הצלחנו לשמור את הבחירה. לא יוצגו פרסומות.'; return; }
+    finally{ if(myId===profile && hdmLayerOpen('ads-editorial-screen')){ if(!blockedConsent) refresh(); else $('ads-consent-choice').disabled=false; } }
+  };
+  window.hdmAdsAdminLoad=async function(){
+    var el=$('ads-admin-switch'), status=$('ads-admin-status'); el.disabled=true;
+    try{ if(!await hdmAdminCheck()) throw Error('not admin'); var s=await rpc('hdm_ads_preview_status'); el.checked=s.enabled===true; el.disabled=false; status.textContent='שליטה בהדמיה בלבד. פרסום אמיתי כבוי תמיד.'; }
+    catch(e){ el.checked=false; status.textContent='הניסוי אינו זמין; פרסום כבוי.'; }
+  };
+  window.hdmAdsAdminToggle=async function(el){
+    var wanted=el.checked; el.disabled=true; hide(); ++generation;
+    try{ await rpc('hdm_ads_preview_admin_set',{p_enabled:wanted}); }catch(e){ $('ads-admin-status').textContent='שמירת ההגדרה נכשלה.'; }
+    finally{ await window.hdmAdsAdminLoad(); }
+  };
+  var adminOpen=window.hdmOpenAdmin;
+  window.hdmOpenAdmin=async function(){ await adminOpen.apply(this,arguments); if(hdmLayerOpen('admin-screen')) window.hdmAdsAdminLoad(); };
+  var logout=logoutToAuthChoice;
+  logoutToAuthChoice=function(){ window.hdmAdsEditorialClose(); return logout.apply(this,arguments); };
+  document.addEventListener('visibilitychange',function(){ if(document.hidden){ ++generation; hide(); }else if(hdmLayerOpen('ads-editorial-screen')) refresh(); });
+  // Refresh authorization on open and periodically; no ad requests, even on an allowed slot.
+  setInterval(function(){ if(hdmLayerOpen('ads-editorial-screen') && !document.hidden) refresh(); else hide(); },15000);
+})();
 </script>
 </body>
 </html>
