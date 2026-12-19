@@ -4250,6 +4250,19 @@
   }
   .msg.me{ box-shadow:0 4px 12px rgba(153,79,105,.28); }
   .hdm-plan .hdm-plan-btn.is-buy{ font-weight:700; }
+  /* Plan comparison: presentation only; billing and entitlements are unchanged. */
+  #hdm-plans-screen .hdm-plan.is-recommended{ border:1px solid #E2B769; box-shadow:0 0 0 1px rgba(226,183,105,.22),0 8px 24px rgba(0,0,0,.18); }
+  #hdm-plans-screen .hdm-plan-kicker{ color:#F2D59A; font-size:12px; font-weight:700; margin:0 0 7px; }
+  #hdm-plans-screen .hdm-plan-purpose{ color:#F5E3E9; font-size:13px; margin:7px 0 2px; line-height:1.45; }
+  #hdm-plans-screen .hdm-compare{ margin:16px 0; border:1px solid rgba(226,183,105,.4); border-radius:14px; padding:12px; color:#F5E3E9; }
+  #hdm-plans-screen .hdm-compare summary{ color:#F2D59A; font-weight:700; cursor:pointer; min-height:36px; line-height:36px; }
+  #hdm-plans-screen .hdm-compare-wrap{ overflow-x:auto; }
+  #hdm-plans-screen .hdm-compare table{ border-collapse:collapse; width:100%; min-width:300px; font-size:12px; line-height:1.4; text-align:center; }
+  #hdm-plans-screen .hdm-compare th, #hdm-plans-screen .hdm-compare td{ padding:8px 4px; border-bottom:1px solid rgba(226,183,105,.2); }
+  #hdm-plans-screen .hdm-compare th[scope="row"]{ text-align:start; font-weight:500; }
+  #hdm-plans-screen .hdm-compare thead th{ color:#F2D59A; }
+  #hdm-plans-screen .hdm-compare .hdm-compare-plus{ background:rgba(153,79,105,.2); }
+  #hdm-plans-screen .hdm-compare p{ font-size:12px; line-height:1.5; margin:10px 0 0; }
   /* ❌ ו-🎯: עיגולים בוורוד עתיק עם מסגרת זהב דקה (האייקונים עצמם לא משתנים) */
   .skip-btn{ background:radial-gradient(circle at 35% 30%,#B0607F,#7C3E56 78%); border:1.5px solid var(--rose-edge); box-shadow:0 6px 18px rgba(153,79,105,.35), 0 6px 18px rgba(0,0,0,.35); }
   .target-btn{ background:radial-gradient(circle at 35% 30%,#B0607F,#7C3E56 78%); border:2px solid #E2B769;
@@ -6392,10 +6405,36 @@
     html += '<a href="mailto:' + HDM_LIMOR_EMAIL + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body) + '">✉️ אימייל</a>';
     return html + '</div>';
   }
+  var HDM_PLAN_PURPOSE = {
+    free: 'להכיר אנשים ולגלות את רמת ההתאמה שלכם, בלי תשלום.',
+    basic: 'להתחיל לדבר אחרי התאמה הדדית, עם עד 5 שיחות חדשות בחודש.',
+    plus: 'להכיר לעומק, לראות מי סימן אותך ולפתוח שיחות ללא הגבלה.',
+    vip: 'להבין את ההתאמה לעומק בעזרת נומרולוגיה מורחבת ושירותים אישיים.'
+  };
+  function hdmPlanComparisonHtml(){
+    var rows = [
+      ['שליחת 🎯', 'ללא הגבלה', 'ללא הגבלה', 'ללא הגבלה', 'ללא הגבלה'],
+      ['רמת התאמה', 'כן', 'כן', 'כן', 'כן'],
+      ['שיחות חדשות בחודש', 'אין', 'עד 5', 'ללא הגבלה', 'ללא הגבלה'],
+      ['מי סימן אותי', 'לא', 'לא', 'כן', 'כן'],
+      ['ניתוח נומרולוגי', 'לא', 'לא', 'מקוצר', 'מורחב'],
+      ['הנחה על שירותי נומרולוגיה', 'אין', 'אין', 'אין', '30%']
+    ];
+    var html = '<details class="hdm-compare"><summary>השוואת כל המסלולים</summary><div class="hdm-compare-wrap"><table aria-label="השוואת מסלולי מנוי"><thead><tr><th scope="col">הטבה</th><th scope="col">חינם</th><th scope="col">בסיסי</th><th scope="col" class="hdm-compare-plus">פלוס</th><th scope="col">VIP<br>בקרוב</th></tr></thead><tbody>';
+    rows.forEach(function(row){
+      html += '<tr><th scope="row">' + hdmEsc(row[0]) + '</th>';
+      row.slice(1).forEach(function(value, i){ html += '<td' + (i === 2 ? ' class="hdm-compare-plus"' : '') + '>' + hdmEsc(value) + '</td>'; });
+      html += '</tr>';
+    });
+    return html + '</tbody></table></div><p>פתיחת שיחה דורשת סימון הדדי ומסלול בתשלום פעיל לשני הצדדים. VIP עדיין אינו פתוח לרכישה.</p></details>';
+  }
   function hdmPlanCardHtml(k, btn){
     var info = HDM_PLAN_INFO[k], cur = hdmPlanId() === k;
-    var html = '<div class="hdm-plan' + (cur ? ' is-current' : '') + '" id="hdm-plan-card-' + k + '">';
+    var recommended = k === 'plus' && !cur && (!hdmHasActiveSub() || hdmPlanId() === 'basic');
+    var html = '<div class="hdm-plan' + (cur ? ' is-current' : '') + (recommended ? ' is-recommended' : '') + '" id="hdm-plan-card-' + k + '">';
+    if(recommended) html += '<div class="hdm-plan-kicker">מומלץ להיכרות ללא הגבלה</div>';
     html += '<div class="hdm-plan-head"><h3>' + info.name + (typeof HDM_PLAN_SOON !== 'undefined' && HDM_PLAN_SOON[k] && !cur ? ' <span class="hdm-badge">בקרוב</span>' : '') + '</h3><div class="hdm-plan-price">' + info.price + (info.per ? ' <small>' + info.per + '</small>' : '') + '</div></div>';
+    html += '<p class="hdm-plan-purpose">' + hdmEsc(HDM_PLAN_PURPOSE[k]) + '</p>';
     html += '<ul>' + info.items.map(function(t){ return '<li>' + hdmEsc(t) + '</li>'; }).join('') + '</ul>';
     if(k === 'vip' && cur) html += hdmVipBookingHtml();
     return html + btn + '</div>';
@@ -6444,15 +6483,16 @@
       var billNote = hdmBillingHtml(e, plan);   // תשלום בתהליך / ביטול עסקה לפי החוק
       if(billNote) html += billNote;
       if(myId && hdmCancelStep > 0) html += hdmManageHtml(e, plan);
-      html += '<p class="hdm-note" style="margin-bottom:10px">בחרו מסלול ולחצו "הצטרפות". המנוי חודשי ומתחדש אוטומטית, ואפשר לבטל בכל עת.</p>';
+      if(myId) html += cur;
+      html += '<p class="hdm-note" style="margin-bottom:10px">שליחת 🎯 נשארת חינם ללא הגבלה. כדי לפתוח שיחה אחרי התאמה הדדית, שני הצדדים צריכים מנוי פעיל. המנוי חודשי ומתחדש אוטומטית, ואפשר לבטל בכל עת.</p>';
       HDM_CHECKOUT.order.forEach(function(k){
         var info = HDM_PLAN_INFO[k];
         html += hdmPlanCardHtml(k, hdmBuyBtn(k, 'הצטרפות — ' + info.price + ' לחודש'));
       });
       html += hdmSoonCards();
       html += hdmPlanCardHtml('free', hdmOffBtn(plan === 'free' ? 'המסלול שלך' : 'מסלול חינם'));
-      if(myId) html += cur;
     }
+    html += hdmPlanComparisonHtml();
     html += '<p class="hdm-note">' + (HDM_CHECKOUT.live ? 'התשלום מתבצע בעמוד מאובטח של ספק הסליקה Grow.' : 'הסליקה דרך Grow בתהליך הפעלה — עד להפעלתה לא מתבצע שום חיוב.') + ' לשאלות: life.through.numbers333@gmail.com</p>';
     html += '<p class="hdm-note" id="hdm-plans-policy">לפני רכישת מנוי: המסלולים בתשלום מתחדשים אוטומטית מדי חודש עד לביטול, ואפשר לבטל בכל עת. הפרטים ב<a href="#" onclick="openLegal(\'cancel\');return false;">מדיניות ביטול מנוי</a> וב<a href="#" id="hdm-plans-business" onclick="openLegal(\'business\');return false;">מחירים, אספקת השירות ופרטי העסק</a>.</p>';
     body.innerHTML = html;
