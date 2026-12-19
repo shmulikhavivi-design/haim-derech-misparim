@@ -1,28 +1,32 @@
-# חיים דרך מספרים — מסלולים v2 (טיוטה בלבד)
-Approved direction, not approved for production deployment. No app runtime files changed in this branch; no DB writes, payments or user notifications performed.
+# חיים דרך מספרים — עדכון מסלולים (טיוטה מבודדת, ללא פריסה)
+Owner request 19 Dec 2026: 5 free likes per Israel-local day, unlimited conversation after mutual likes, Basic sees who likes them. No price, checkout, subscription or billing changes. VIP remains off sale.
 
-| Plan | Monthly price | Proposed base entitlement |
+| Plan | Monthly price | Proposed entitlement |
 |---|---:|---|
-| Free | ₪0 | 20 new outgoing targets/day (Israel local midnight); incoming unlimited; unlimited mutual chats; category only |
-| Basic | ₪29.90 | unlimited targets and mutual chats; category only |
-| Plus | ₪48.90 | Basic plus existing short rating explanation and who targeted me |
-| VIP | ₪79.90 | Plus, existing proposed extended analysis and 30% Limor discount; remains NOT on sale |
+| Free | ₪0 | 5 new outgoing likes/day, unlimited incoming likes and mutual chats, match category |
+| Basic | ₪29.90 | unlimited outgoing likes and mutual chats; see who liked me, match category |
+| Plus | ₪48.90 | Basic plus existing short numerology explanation |
+| VIP | ₪79.90 | existing VIP benefits; NOT on sale |
 
-Future development/activation: paid ad-free experience after approved ad integration; Basic+ undo of an explicit skip (not ordinary profile browsing or slideshow navigation); Plus profile boost; VIP higher priority. Do not list those as delivered or turn on VIP checkout until implemented and reviewed. All existing paid benefits and price/payment records preserved. Free changes from unlimited targets/non-chat to 20/day + mutual chat.
+Basic's previous 5-new-chats/month quota is removed too; otherwise a free user can be blocked by a Basic match's quota. This preserves all paid benefits and gives Basic unlimited likes and access to incoming likes. Existing likes and chats remain; repeated existing like is idempotent, removal/re-like consumes another slot. Reset at midnight Israel time; count starts at activation. No price changes, ads, new purchases, or real user messages.
 
-## Candidate files
-- `server-candidate.sql`: draft based on read-only production inspection. Private RLS quota ledger, existing authenticated RPC only, canonical pair advisory locks, no changes to billing or paid rating permissions. Previously sent targets can be clicked again without quota if still present; unlike/re-like counts as a new target. No daily carryover. No direct API access to the ledger. Quota starts at activation without backfill.
-- `prepare-frontend.mjs`: exact-source guarded transformation, writes to a new file only. Run against reviewed main index.html to produce a candidate outside the served app. It changes plan cards/terms, errors, and entitlement-aware chat behavior; old mutual likes can open chat from conversations. It never changes checkout status or prices.
-- `rollback-candidate.sql`: emergency draft only, restores the old RPC and Free/Basic chat entitlements; does not delete likes/chats or ledger. Reverting free chat after launch is material customer impact; review before using.
-- `check-candidate.mjs`: local source/syntax checks, does not connect to backend.
+## Candidate
+- server-candidate.sql: changes existing authenticated RPC and entitlement plan rows, private quota ledger, RLS + revoked access; no payment SQL. Existing hdm_who_targeted_me RPC already checks server plan flag, so Basic access uses the same permission path as Plus. Rechecks age/hidden/block restrictions for new conversations.
+- prepare-frontend.mjs: guarded transformation of current main index.html to a separate candidate file; updates terms, comparison table, plan descriptions, errors and server-authoritative permissions. Preserves checkout. Existing mutual likes may open a conversation via the existing RPC. No runtime changes in this PR.
+- rollback-candidate.sql: restores previous RPCs and plan flags; does not delete chats, likes or ledger. Production rollback should be reviewed to avoid losing access to newly created free chats.
+- fixture.sql, check-candidate.mjs, test-frontend.mjs, test-plans.mjs: synthetic local verification only.
 
-## Tests
-Syntax compilation of all 24 inline JS scripts in generated HTML passed during preparation. SQL candidate executed in local in-memory PostgreSQL 19 (PGlite 0.6.3) with synthetic fixture and relevant existing functions/policies. 13 test groups passed: mutual chat, quota, retry, reset, paid plans, expiry, access boundaries, legacy hidden/age-blocked pair, history, and quota cleanup. Run `npm ci --ignore-scripts --no-audit --no-fund` then `npm test` inside this draft folder. Fixture identity and selected schema/policies are simplified; this does NOT test hosted Supabase Auth, complete production schema, browser, payment integration, multi-connection concurrency or real deployment. No live customer data used.
+## Local verification
+Re-fetched main index.html (blob b8415b4ec2ddb28bf6be38d2dd8303c8e9e2e7ca), verified current production plan rows, function definitions and chat policies read-only. 
+Run from this folder:
+```
+npm ci --ignore-scripts --no-audit --no-fund
+node prepare-frontend.mjs ../../index.html /tmp/hdm-review.html
+node check-candidate.mjs /tmp/hdm-review.html
+node test-frontend.mjs /tmp/hdm-review.html
+npm test
+```
+All 24 inline scripts compile; tested entitlement helpers, quota message and prices. PGlite synthetic PostgreSQL fixture checks mutual chat, fifth/sixth like, duplicate, daily reset, paid unlimited, expired subscriptions, Basic incoming like visibility, blocking, age restrictions, access control, old chat history and rollback.
 
-## Required before release
-1. Re-fetch main index and production function definitions, constraints, grants and RPC usages to ensure base unchanged. Check current Supabase documentation and advisors. Use isolated staging/test database or a local Supabase clone populated only with synthetic data; staging currently unavailable under free-project limit. Never use a real customer account for test actions.
-2. Apply candidate to test DB, generate frontend outside production, configure isolated auth/keys and disable all billing/email. Test two synthetic Free users: no unilateral chat, mutual opens once; existing mutual without chat opens from list; send/read messages; existing conversation history unchanged; blocked and underage boundaries. Test 20 successes, 21st rejected, duplicate existing like idempotent, removal/re-like consumes a slot, simultaneous calls and midnight Israel/DST reset. Test paid Basic/Plus/VIP unlimited likes/chats and no rating/analysis regression. Direct REST interest/chat write and internal RPC bypass must remain denied; verify ACLs, RLS, profile-deletion cascade and current-day preservation in private ledger (locally tested; validate on hosted schema), global pruning for inactive profiles. Confirm cancellation/downgrade, payment webhooks and administrator flows unchanged; preview responsive iPhone and slideshow controls.
-3. Reconcile all legal/checkout descriptions and plan management screens, confirm full production backup and rollback sequence. Do not sell future benefits: implement and separately validate them first or explicitly approve a core-only release. AdSense consent/privacy and non-personalized ad configuration are a separate task; no ad network deployed here.
-4. Only after tests and owner approval, coordinate DB and frontend release. No changes to live app, DB, payment providers, launch or ad approval until explicit release decision. Existing old frontend may still lock free chat before deployment; avoid mismatched rollout. Verify live after deployment.
-
-Base: main commit 64b956dc51dc64e7036dd40f34a313750a98c2b6. Staging is not an active test environment; this branch is a draft, not a staging deployment.
+## Release gate
+Supabase staging currently INACTIVE. No hosted end-to-end Auth, real schema integration, multi-client concurrency, iPhone browser or billing integration tests completed. Prior to deployment: create/restore an isolated test environment with synthetic accounts and no payment/email access, rerun tests and advisors on hosted schema, verify multi-session simultaneous likes and old mutual conversations, verify pricing/checkout/cancellation, and test iPhone plan screen. Review global quota pruning for inactive users. Re-fetch main and production schema before applying; backup and coordinate frontend/database activation only after separate owner approval. Do not merge directly to live or apply SQL to production now.
