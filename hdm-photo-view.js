@@ -11,7 +11,8 @@ style.textContent=`
 #screen-match .match-card{border-radius:24px}
 #screen-match .photo{min-height:170px}
 #screen-match .info{max-height:44%;overflow-y:auto;-webkit-overflow-scrolling:touch}
-.hdm-pv-tools{position:absolute;z-index:7;right:9px;top:9px;display:flex;gap:7px;direction:rtl}
+.hdm-pv-tools{position:relative;z-index:1;display:flex;flex:0 0 auto;align-items:center;justify-content:center;gap:9px;direction:rtl;margin:5px 0 0;padding:0 4px}
+#screen-match .actions{padding-top:8px}
 .hdm-pv-tools[hidden],.hdm-pv-control[hidden],.hdm-pv-modal[hidden]{display:none!important}
 .hdm-pv-control{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;padding:0;touch-action:manipulation;cursor:pointer;background:#0d1428e8;border:1px solid #efd39caa;color:#f7e0ac;font-size:21px;line-height:1;box-shadow:0 2px 10px #0005}
 .hdm-pv-control[aria-pressed="true"]{background:#efd39c;color:#172038}
