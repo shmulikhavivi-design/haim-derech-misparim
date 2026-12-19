@@ -107,4 +107,21 @@ end $function$;
 revoke execute on function public.hdm_open_chat_internal(text,text) from public, anon, authenticated;
 update public.hdm_plans set can_chat=false, monthly_new_chats=0 where plan='free';
 update public.hdm_plans set can_chat=true, monthly_new_chats=5 where plan='basic';
+update public.hdm_plans set see_who_targeted=false where plan='basic';
+CREATE OR REPLACE FUNCTION public.hdm_plan_error(p_feature text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+begin
+  raise exception 'HDM_PLAN_REQUIRED' using errcode = 'P0001',
+    hint = case p_feature
+      when 'rate'     then 'דירוג התאמה זמין מהמסלול הבסיסי ומעלה.'
+      when 'target'   then 'סימון 🎯 זמין מהמסלול הבסיסי ומעלה.'
+      when 'chat'     then 'שיחות זמינות מהמסלול הבסיסי ומעלה.'
+      when 'who'      then 'צפייה במי שסימן אותך 🎯 זמינה במסלול פלוס ומעלה.'
+      when 'extended' then 'ניתוח נומרולוגי מורחב זמין במסלול פלוס ומעלה.'
+      else 'הפעולה אינה כלולה במסלול הנוכחי.' end;
+end $function$
+;
 commit;
