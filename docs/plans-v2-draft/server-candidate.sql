@@ -2,10 +2,10 @@
 begin;
 create schema if not exists hdm_plan_v2_private;
 revoke all on schema hdm_plan_v2_private from public, anon, authenticated;
-create table hdm_plan_v2_private.daily_likes (
+create table if not exists hdm_plan_v2_private.daily_likes (
   profile_id text not null,
   local_day date not null,
-  used integer not null check (used between 1 and 20),
+  used integer not null check (used between 1 and 5),
   profile_collection text generated always as ('profiles'::text) stored,
   primary key (profile_id, local_day),
   foreign key (profile_collection, profile_id) references public.docs(collection,id) on delete cascade
@@ -52,10 +52,10 @@ begin
     insert into hdm_plan_v2_private.daily_likes as q (profile_id, local_day, used)
     values (me, day_il, 1)
     on conflict (profile_id, local_day) do update set used = q.used + 1
-      where q.used < 20
+      where q.used < 5
     returning used into quota_used;
     if quota_used is null then
-      raise exception 'HDM_LIKE_LIMIT' using errcode = 'P0001', hint = 'נוצלו 20 סימוני 🎯 להיום. המכסה מתחדשת בחצות.';
+      raise exception 'HDM_LIKE_LIMIT' using errcode = 'P0001', hint = 'נוצלו 5 סימוני 🎯 להיום. המכסה מתחדשת בחצות.';
     end if;
   end if;
 
@@ -158,4 +158,18 @@ end $function$;
 revoke execute on function public.hdm_open_chat_internal(text,text) from public, anon, authenticated;
 -- No price, checkout, subscription-record or payment changes.
 update public.hdm_plans set can_chat = true, monthly_new_chats = null where plan in ('free','basic');
+update public.hdm_plans set see_who_targeted=true where plan='basic';
+CREATE OR REPLACE FUNCTION public.hdm_plan_error(p_feature text)
+ RETURNS void LANGUAGE plpgsql SET search_path TO ''
+AS $function$
+begin
+  raise exception 'HDM_PLAN_REQUIRED' using errcode = 'P0001',
+    hint = case p_feature
+      when 'rate' then 'האפשרות אינה כלולה במסלול הנוכחי.'
+      when 'target' then 'האפשרות אינה כלולה במסלול הנוכחי.'
+      when 'chat' then 'צ׳אט נפתח לאחר התאמה הדדית.'
+      when 'who' then 'צפייה במי שסימן אותך 🎯 זמינה במסלול בסיסי ומעלה.'
+      when 'extended' then 'הניתוח המורחב אינו כלול במסלול הנוכחי.'
+      else 'הפעולה אינה כלולה במסלול הנוכחי.' end;
+end $function$;
 commit;
