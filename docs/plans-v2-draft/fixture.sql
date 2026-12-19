@@ -424,3 +424,25 @@ create trigger hdm_block_hidden_target before insert on public.docs for each row
 revoke execute on function public.hdm_send_target(text),public.hdm_open_chat(text),public.hdm_open_chat_internal(text,text),public.hdm_remove_target(text) from public,anon,authenticated;
 grant execute on function public.hdm_send_target(text),public.hdm_open_chat(text),public.hdm_remove_target(text) to authenticated;
 
+CREATE OR REPLACE FUNCTION public.hdm_who_targeted_me()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  me text := public.hdm_require_me();
+  r  jsonb;
+begin
+  if not (public.hdm_plan_row(me)).see_who_targeted then perform public.hdm_plan_error('who'); end if;
+  select coalesce(jsonb_agg(jsonb_build_object('id', d.data->>'from', 'ts', d.data->'ts') order by d.data->>'ts' desc), '[]'::jsonb)
+    into r
+    from public.docs d
+   where d.collection = 'interests' and d.data->>'to' = me
+     and not public.hdm_blocked_between(me, d.data->>'from')
+     and not public.hdm_is_age_blocked(d.data->>'from');
+  return r;
+end $function$
+;
+revoke execute on function public.hdm_who_targeted_me() from public,anon;
+grant execute on function public.hdm_who_targeted_me() to authenticated;
