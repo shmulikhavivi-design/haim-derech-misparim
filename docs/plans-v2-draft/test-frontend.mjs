@@ -11,15 +11,15 @@ slice('  function hdmCanOpenNewChat(){','  // התאמה הדדית במסלול
 '\nvar myId="synthetic"; var hdmEnt=null;',ctx);
 const run=(source)=>vm.runInContext(source,ctx);
 for(const plan of ['free','basic','plus','vip']){
- run('hdmEnt='+JSON.stringify({forId:'synthetic',installed:true,plan,canChat:true,chatsLimit:null}));
+ run('hdmEnt='+JSON.stringify({forId:'synthetic',installed:true,plan,canChat:true,chatsLimit:null,seeWhoTargeted:plan!=='free'}));
  assert.equal(run('hdmFeatures().chat'),true);
  assert.equal(run('hdmCanOpenNewChat()'),true);
- assert.equal(run('hdmFeatures().whoLiked'),['plus','vip'].includes(plan));
+ assert.equal(run('hdmFeatures().whoLiked'),plan!=='free');
 }
 run('hdmEnt={forId:"synthetic",installed:true,plan:"free",canChat:false,chatsLimit:0}');
 assert.equal(run('hdmCanOpenNewChat()'),false,'old server must remain authoritative');
-assert.match(run('hdmPlanErrText({message:"HDM_LIKE_LIMIT"})'),/20/);
-assert.match(run('HDM_PLAN_INFO.free.items.join(" ")'),/20/);
+assert.match(run('hdmPlanErrText({message:"HDM_LIKE_LIMIT"})'),/5/);
+assert.match(run('HDM_PLAN_INFO.free.items.join(" ")'),/5/);
 assert.equal(run('HDM_PLAN_INFO.basic.price'),'₪29.90');
 assert.equal(run('HDM_PLAN_INFO.plus.price'),'₪48.90');
 assert.equal(run('HDM_PLAN_INFO.vip.price'),'₪79.90');
