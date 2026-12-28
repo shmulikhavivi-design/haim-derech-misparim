@@ -78,13 +78,13 @@ def main():
     sitemap = ET.parse(ROOT / "sitemap.xml")
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
     actual = [e.text for e in sitemap.findall("s:url/s:loc", ns)]
-    urls = [BASE + "/", BASE + "/guides/"] + [BASE + "/guides/" + s + ".html" for s in SLUGS]
+    urls = [BASE + "/", BASE + "/guides/"] + [BASE + "/guides/" + s for s in SLUGS]
     require(len(actual) == len(set(actual)) and set(actual) == set(urls), "sitemap mismatch")
     descriptions = []
     for slug in ("index", *SLUGS):
         path = guides / f"{slug}.html"
         p = page(path)
-        expected = BASE + ("/guides/" if slug == "index" else f"/guides/{slug}.html")
+        expected = BASE + ("/guides/" if slug == "index" else f"/guides/{slug}")
         require(p.html.get("lang") == "he" and p.html.get("dir") == "rtl", f"language/direction: {path}")
         require(p.h1 == 1 and p.canonicals == [expected], f"heading/canonical: {path}")
         require(bool(p.meta.get("description")), f"missing description: {path}")
