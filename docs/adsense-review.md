@@ -1,0 +1,19 @@
+# AdSense remediation — review only, no production deployment
+## Findings
+- Current application has a verification meta tag only; no AdSense loader or ad units in production HTML. Live public DOM confirmed no AdSense script. The report does not prove ads are currently rendered.
+- The public experience is mainly intro/auth/about; profile cards and chat are not publisher-authored editorial content. Google prohibits serving ads on low-value, alert, navigation or empty screens: https://support.google.com/publisherpolicies/answer/11112688.
+- Existing privacy policy explicitly says no ad tools or ad tracking. Auth tokens are stored in localStorage and a first-party cookie, so third-party ad code must not be injected into this SPA or same-origin pages with access to that storage.
+- Connected Vercel team showed only Reel Click projects. Repository _config.yml and existing privacy policy identify GitHub Pages / Cloudflare Pages. Verify actual production deployment source before merge.
+## Proposed changes
+- Six original Hebrew articles and a static public guide hub, real hyperlinks (including intro, auth choice, and settings), unique titles/descriptions/canonical URLs, responsive RTL, robots and sitemap, public ads.txt using publisher ID from existing verification meta. Verify the ads.txt line in the actual AdSense account before release.
+- No ad SDK is loaded, no ad requests or placeholders, no change to auth, entitlements, payment, data, messaging, or current subscription benefits. No new trackers.
+- Editorial drafts require manual review by Limor/owner before release; no implied authorship or scientific claim.
+## Before deploying (owner approval required)
+1. Verify article wording and actual hosting source. Verify exact publisher ID and domain in AdSense. Keep Auto ads OFF: https://support.google.com/adsense/answer/9305577.
+2. Deploy ONLY after owner approval. Check static pages open without login, including navigation, small iPhone layout, canonical URLs, robots, sitemap, ads.txt. Check intro CTA, login, existing member navigation, plans and checkout on a controlled environment.
+3. In AdSense request review only after live checks; approval is Google's decision, no guaranteed article count or timeline.
+## Separate ad activation — not part of this release
+- Keep verification via meta; manually create an approved responsive ad unit after site approval. No Auto ads, anchors, vignettes or sticky overlays. Only on full editorial articles, after content, well separated from navigation and action buttons; never on hub, login, signup, settings, matches, profiles, chat, personal analysis, checkout, empty/error screens or paid users.
+- Update and review privacy disclosures for Google cookies/identifiers and use an appropriate Google-certified CMP where required; honor rejection/withdrawal. Do not send profile, birthdate, sexual orientation, messages, auth or billing data to advertising services. Do not present old privacy text as covering ad tracking.
+- Implement an isolated advertising context with no access to app auth storage/cookie, reviewed with Google's ad placement requirements. Server must verify active authentication and fresh `hdm_my_entitlements` for the correct current profile; require explicit free; unknown, missing, stale, errors and paid deny. Do not rely on cached plan or URL claims. Server returns only an eligibility boolean to the isolated context. Invalidation on logout, upgrade, visibility/navigation or revoked consent, one manual request per view, no automatic refresh.
+- `scripts/ads/eligibility.mjs` is a preparation-only gate, deliberately disabled and excluded from GitHub Pages. It is not live ad integration. Integrate/test it only in the separate, security-reviewed activation task when slot, CMP and isolation are available. Run `node scripts/ads/test_eligibility.mjs`.

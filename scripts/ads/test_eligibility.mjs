@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {canRequestEditorialAd, ADS_ENABLED, EDITORIAL_PATHS} from './eligibility.mjs';
+const good={enabled:true,siteApproved:true,autoAdsOff:true,cmpCanRequestAds:true,path:EDITORIAL_PATHS[0],signedIn:true,entitlement:{plan:'free',verified:true},entitlementFetchedAt:10000,now:11000,articleReady:true,visible:true,approvedSlot:'12345',isolatedContext:true};
+assert.equal(ADS_ENABLED,false);assert.equal(canRequestEditorialAd(good),true);
+for(const [k,v] of Object.entries({enabled:false,siteApproved:false,autoAdsOff:false,cmpCanRequestAds:false,signedIn:false,articleReady:false,visible:false,approvedSlot:'',isolatedContext:false,entitlementFetchedAt:0,path:'/',entitlement:null})) assert.equal(canRequestEditorialAd({...good,[k]:v}),false,k);
+for(const plan of ['basic','plus','vip','unknown',null]) assert.equal(canRequestEditorialAd({...good,entitlement:{plan,verified:true}}),false,plan);
+for(const path of ['/guides/','/guides/index.html','/staging.html','/login','/chat','/profile','/checkout','/settings','/guides/unknown.html']) assert.equal(canRequestEditorialAd({...good,path}),false,path);
+assert.equal(canRequestEditorialAd({...good,entitlement:{plan:'free',verified:false}}),false);
+assert.equal(canRequestEditorialAd({...good,entitlementFetchedAt:12000}),false);
+assert.equal(canRequestEditorialAd({}),false);
+console.log('PASS: deny-by-default editorial ad eligibility');

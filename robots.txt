@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /staging.html
+Disallow: /scripts/
+Disallow: /supabase/
+Disallow: /docs/
+Sitemap: https://haimderechmisparim.com/sitemap.xml
